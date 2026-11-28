@@ -1,7 +1,10 @@
 import { useEffect } from 'react'
+import { View } from 'react-native'
 import { Tabs } from 'expo-router'
 import { useSQLiteContext } from 'expo-sqlite'
+import { AnimatedTopDateBar } from '@/components/AnimatedTopDateBar'
 import { TrackerIcon } from '@/components/TrackerIcon'
+import { DateProvider } from '@/context/DateContext'
 import { colors } from '@/theme/tokens'
 import { prefetchAppData } from '@/utils/prefetch'
 
@@ -13,10 +16,15 @@ export default function TabsLayout() {
   }, [db])
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarStyle: {
+    <DateProvider>
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <AnimatedTopDateBar />
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            lazy: false,
+            animation: 'shift',
+            tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
           height: 60,
@@ -111,6 +119,8 @@ export default function TabsLayout() {
           ),
         }}
       />
-    </Tabs>
+        </Tabs>
+      </View>
+    </DateProvider>
   )
 }

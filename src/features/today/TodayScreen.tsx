@@ -30,6 +30,7 @@ import {
 import { withSafeTransaction } from '@/db/transaction'
 import { normalizeColor, radius, spacing, typography } from '@/theme/tokens'
 import { useTheme } from '@/theme/ThemeContext'
+import { useDateContext } from '@/context/DateContext'
 import { addDays, formatDisplayDate, todayYmd } from '@/utils/date'
 import { getNextActivityStatus, type ActivityStatus } from '@/domain/activity'
 import { computeTaskOccurrences, type TaskOccurrence } from '@/domain/timeline'
@@ -59,8 +60,7 @@ export function TodayScreen() {
   const { colors } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
   const db = useSQLiteContext()
-  const today = todayYmd()
-  const [selectedDate, setSelectedDate] = useState(today)
+  const { selectedDate, setSelectedDate, today } = useDateContext()
   const [templates, setTemplates] = useState<ActivityTemplate[]>([])
   const [logs, setLogs] = useState<ActivityLog[]>([])
   const [calendarEvents, setCalendarEvents] = useState<LocalCalendarEvent[]>([])
@@ -780,45 +780,8 @@ export function TodayScreen() {
     )
   }
 
-  const isToday = selectedDate === today
-
   return (
     <Screen onRefresh={() => void load(true)} refreshing={refreshing}>
-      {/* Date Switcher Bar */}
-      <View style={styles.dateBar}>
-        <Pressable
-          accessibilityLabel="Previous day"
-          hitSlop={8}
-          onPress={() => setSelectedDate((d) => addDays(d, -1))}
-          style={styles.dateNavBtn}
-        >
-          <TrackerIcon name="chevron-left" size="sm" color={colors.textMuted} />
-        </Pressable>
-
-        <View style={styles.dateCenter}>
-          <Text style={styles.dateText}>{formatDisplayDate(selectedDate)}</Text>
-          {!isToday ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Jump to today"
-              hitSlop={8}
-              onPress={() => setSelectedDate(today)}
-            >
-              <Text style={styles.todayChip}>Today</Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        <Pressable
-          accessibilityLabel="Next day"
-          hitSlop={8}
-          onPress={() => setSelectedDate((d) => addDays(d, 1))}
-          style={styles.dateNavBtn}
-        >
-          <TrackerIcon name="chevron-right" size="sm" color={colors.textMuted} />
-        </Pressable>
-      </View>
-
       {error ? <ErrorView message={error} /> : null}
 
       {/* Google Calendar Events Section */}

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import * as ExpoLinking from 'expo-linking'
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import Svg, { Path } from 'react-native-svg'
 import { useAuth } from '@/auth/AuthProvider'
+import { getSavedAccounts, removeSavedAccount, saveAccount, type SavedAccount } from '@/auth/savedAccounts'
 import { config } from '@/config'
 import { Button } from '@/components/Button'
 import { ErrorView } from '@/components/ErrorView'
@@ -30,6 +31,16 @@ export function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
+
+  useEffect(() => {
+    void getSavedAccounts().then((accounts) => {
+      setSavedAccounts(accounts)
+      if (accounts.length > 0 && !username) {
+        setUsername(accounts[0].username)
+      }
+    })
+  }, [])
 
   async function submit() {
     setError(null)
@@ -58,6 +69,7 @@ export function LoginScreen() {
       } else {
         await login(trimmed, password)
       }
+      await saveAccount(trimmed)
       router.replace('/(app)/(tabs)')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.')
@@ -161,6 +173,50 @@ export function LoginScreen() {
           <Text style={styles.dividerText}>OR</Text>
           <View style={styles.dividerLine} />
         </View>
+
+        {/* Saved Accounts (Instagram-style quick select) */}
+        {!isRegisterMode && savedAccounts.length > 0 && (
+          <View style={styles.savedSection}>
+            <Text style={styles.savedTitle}>SAVED LOGINS</Text>
+            <View style={styles.savedList}>
+              {savedAccounts.map((acc) => {
+                const isSelected = username.trim().toLowerCase() === acc.username.toLowerCase()
+                return (
+                  <View
+                    key={acc.username}
+                    style={[styles.savedChip, isSelected && styles.savedChipActive]}
+                  >
+                    <Pressable
+                      accessibilityLabel={`Continue as ${acc.username}`}
+                      onPress={() => {
+                        setUsername(acc.username)
+                        setError(null)
+                      }}
+                      style={styles.savedChipMain}
+                    >
+                      <Text style={[styles.savedChipText, isSelected && styles.savedChipTextActive]}>
+                        {acc.username}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={`Remove saved account ${acc.username}`}
+                      hitSlop={8}
+                      onPress={() => {
+                        void removeSavedAccount(acc.username).then((updated) => {
+                          setSavedAccounts(updated)
+                          if (isSelected) setUsername('')
+                        })
+                      }}
+                      style={styles.savedRemoveBtn}
+                    >
+                      <Text style={styles.savedRemoveText}>×</Text>
+                    </Pressable>
+                  </View>
+                )
+              })}
+            </View>
+          </View>
+        )}
 
         {/* Inputs */}
         <View style={styles.form}>
@@ -367,5 +423,57 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.textMuted,
     letterSpacing: 0.5,
+  },
+  savedSection: {
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  savedTitle: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textMuted,
+    letterSpacing: 0.8,
+  },
+  savedList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+  },
+  savedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.full,
+    paddingLeft: spacing.sm + 2,
+    paddingRight: spacing.xs,
+    paddingVertical: 5,
+    gap: 4,
+  },
+  savedChipActive: {
+    backgroundColor: colors.primarySubtle,
+    borderColor: colors.primary,
+  },
+  savedChipMain: {
+    paddingVertical: 2,
+  },
+  savedChipText: {
+    fontSize: typography.xs.fontSize,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  savedChipTextActive: {
+    color: colors.primary,
+  },
+  savedRemoveBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+  },
+  savedRemoveText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.textMuted,
+    lineHeight: 16,
   },
 })

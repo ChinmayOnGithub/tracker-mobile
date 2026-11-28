@@ -25,6 +25,7 @@ import { TrackerIcon } from '@/components/TrackerIcon'
 import { CalendarRepository, type LocalCalendarEvent } from '@/db/repository'
 import { normalizeColor, radius, spacing, typography } from '@/theme/tokens'
 import { useTheme } from '@/theme/ThemeContext'
+import { useDateContext } from '@/context/DateContext'
 import { addDays, formatDisplayDate, todayYmd } from '@/utils/date'
 import { fastCache } from '@/utils/dataCache'
 import { appEvents } from '@/utils/events'
@@ -57,9 +58,13 @@ export function CalendarScreen() {
   const db = useSQLiteContext()
   const calendarRepo = useMemo(() => new CalendarRepository(db), [db])
 
-  const today = todayYmd()
-  const [selectedDate, setSelectedDate] = useState(today)
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('month')
+  const {
+    selectedDate,
+    setSelectedDate,
+    calendarViewMode: viewMode,
+    setCalendarViewMode: setViewMode,
+    today,
+  } = useDateContext()
 
   // Month state
   const [monthSummaries, setMonthSummaries] = useState<CalendarMonthSummaryDTO[]>([])
@@ -744,42 +749,6 @@ export function CalendarScreen() {
               </Pressable>
             )
           })}
-        </View>
-
-        {/* Period Navigation */}
-        <View style={styles.navBar}>
-          <Pressable
-            accessibilityLabel="Previous period"
-            hitSlop={8}
-            onPress={handlePrev}
-            style={styles.navArrow}
-          >
-            <TrackerIcon name="chevron-left" size="sm" color={colors.textMuted} />
-          </Pressable>
-
-          <View style={styles.navCenter}>
-            <Text style={styles.navCenterText}>
-              {viewMode === 'month'
-                ? monthLabel
-                : viewMode === 'week'
-                  ? `Week of ${formatDisplayDate(getStartOfWeek(selectedDate))}`
-                  : formatDisplayDate(selectedDate)}
-            </Text>
-            {selectedDate !== today ? (
-              <Pressable hitSlop={8} onPress={handleGoToday}>
-                <Text style={styles.todayPill}>Today</Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          <Pressable
-            accessibilityLabel="Next period"
-            hitSlop={8}
-            onPress={handleNext}
-            style={styles.navArrow}
-          >
-            <TrackerIcon name="chevron-right" size="sm" color={colors.textMuted} />
-          </Pressable>
         </View>
       </View>
 
