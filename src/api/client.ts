@@ -376,6 +376,13 @@ export const trackerApi = {
     })
   },
 
+  async deleteWorkSession(id: string) {
+    return performFetch<{ deleted: boolean }>(`/api/mobile/v1/work/session?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      retries: 0,
+    })
+  },
+
   async getWeightHistory(days = 30) {
     return performFetch<{ records: WeightRecord[] }>(
       `/api/mobile/v1/weight?days=${days}`
@@ -606,6 +613,22 @@ export const trackerApi = {
 
   getVaultDownloadUrl(id: string): string {
     return `${config.apiUrl}/api/vault/download/${encodeURIComponent(id)}`
+  },
+
+  // ------------------------------------------------------------------
+  // Settings – canonical server-authoritative configuration
+  // ------------------------------------------------------------------
+
+  async getSettings() {
+    return performFetch<import('./types').SettingsResponse>('/api/mobile/v1/settings')
+  },
+
+  async updateSettings(patch: import('./types').SettingsPatch) {
+    return performFetch<import('./types').SettingsResponse>('/api/mobile/v1/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+      retries: 0,
+    })
   },
 }
 export * from './types'

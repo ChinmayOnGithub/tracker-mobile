@@ -364,4 +364,40 @@ export interface LeaveDataResponse {
   allowances: LeaveAllowance[]
   records: LeaveRecord[]
 }
+
+// -----------------------------------------------------------------------
+// Settings – canonical client contract (mirrors /api/mobile/v1/settings)
+// -----------------------------------------------------------------------
+
+export interface TrackerMobileSettings {
+  appearance: {
+    /** AccentKey stored in SecureStore locally, synced to server */
+    accent: string
+    /** 'sm' | 'md' | 'lg' */
+    fontSize: string
+    /** 'none' | 'sm' | 'md' | 'lg' */
+    rounded: string
+    /** 'on' | 'off' */
+    animations: string
+  }
+  workHours: {
+    /** Hours per week target, 0–168 */
+    weeklyGoal: number
+    /** 'monday' | 'sunday' */
+    startOfWeek: string
+    /** 'HH:MM' */
+    workingHoursStart: string
+    /** 'HH:MM' */
+    workingHoursEnd: string
+  }
+}
+
+export interface SettingsResponse {
+  settings: TrackerMobileSettings
+}
+
+export type SettingsPatch = {
+  appearance?: Partial<TrackerMobileSettings['appearance']>
+  workHours?: Partial<TrackerMobileSettings['workHours']>
+}
 

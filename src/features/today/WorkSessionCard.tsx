@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -22,6 +23,7 @@ import {
 } from '@/domain/work'
 import { colors, radius, spacing, typography } from '@/theme/tokens'
 import { todayYmd } from '@/utils/date'
+import { appEvents } from '@/utils/events'
 
 interface WorkSessionCardProps {
   date: string
@@ -115,6 +117,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       setSession(res.session)
       setInTime('')
       await loadData()
+      appEvents.emit('work_session:changed')
+      appEvents.emit('calendar:changed')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to start timer')
     } finally {
@@ -136,6 +140,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes)
       setSession(res.session)
       await loadData()
+      appEvents.emit('work_session:changed')
+      appEvents.emit('calendar:changed')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to log manual session')
     } finally {
@@ -174,6 +180,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const res = await trackerApi.pauseWorkSession(session.id)
       setSession(res.session)
       await loadData()
+      appEvents.emit('work_session:changed')
+      appEvents.emit('calendar:changed')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to pause session')
     } finally {
@@ -201,6 +209,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const res = await trackerApi.resumeWorkSession(session.id)
       setSession(res.session)
       await loadData()
+      appEvents.emit('work_session:changed')
+      appEvents.emit('calendar:changed')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to resume session')
     } finally {
@@ -241,11 +251,43 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const res = await trackerApi.finishWorkSession(session.id)
       setSession(res.session)
       await loadData()
+      appEvents.emit('work_session:changed')
+      appEvents.emit('calendar:changed')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to finish session')
     } finally {
       setActionLoading(false)
     }
+  }
+
+  const handleClearSession = async () => {
+    if (!session) return
+    setActionLoading(true)
+    setError(null)
+    try {
+      await trackerApi.deleteWorkSession(session.id)
+      setSession(null)
+      setElapsedSeconds(0)
+      await loadData()
+      appEvents.emit('work_session:changed')
+      appEvents.emit('calendar:changed')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clear session')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const confirmClearSession = () => {
+    if (!session) return
+    Alert.alert(
+      'Clear Work Session',
+      `Are you sure you want to clear the ${session.mode.toUpperCase()} work session for ${date}? This will reset tracked hours.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Clear', style: 'destructive', onPress: () => void handleClearSession() },
+      ]
+    )
   }
 
   if (loading) {
@@ -263,7 +305,18 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       : (session?.durationMinutes || 0) * 60
 
   const trackedHours = displaySeconds / 3600
-  const weeklyOfficeHours = weekData?.weeklyOfficeHours || 0
+
+  // Calculate live office and total hours dynamically while running
+  const baseSessionSeconds =
+    session?.durationSeconds && session.durationSeconds > 0
+      ? session.durationSeconds
+      : (session?.durationMinutes || 0) * 60
+  const liveSegmentSeconds = isRunning ? Math.max(0, displaySeconds - baseSessionSeconds) : 0
+  const liveOfficeHours = (isRunning && session?.mode === 'office') ? liveSegmentSeconds / 3600 : 0
+  const liveTotalHours = isRunning ? liveSegmentSeconds / 3600 : 0
+
+  const weeklyOfficeHours = (weekData?.weeklyOfficeHours || 0) + liveOfficeHours
+  const weeklyTotalHours = (weekData?.weeklyTotalHours || 0) + liveTotalHours
   const weeklyGoal = weekData?.weeklyGoal || 40.0
   const completedBarWidth = Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100)
   const isGoalMet = weeklyOfficeHours >= weeklyGoal
@@ -293,6 +346,16 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             </View>
           ) : null}
 
+          {session ? (
+            <Pressable
+              accessibilityLabel="Clear current work session"
+              onPress={confirmClearSession}
+              style={styles.clearIconBtn}
+            >
+              <TrackerIcon name="trash-2" size="xs" color={colors.textMuted} />
+            </Pressable>
+          ) : null}
+
           <Pressable
             accessibilityLabel="View full work analytics and history"
             onPress={() => router.push('/work')}
@@ -308,7 +371,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         <View style={styles.weekBlocksHeader}>
           <Text style={styles.sectionSubtitle}>WEEK PRESENCE (MON – SUN)</Text>
           <Text style={styles.sectionMeta}>
-            Total: {formatHoursTwoDecimals(weekData?.weeklyTotalHours || 0)}
+            Total: {formatHoursTwoDecimals(weeklyTotalHours)}
           </Text>
         </View>
 
@@ -318,7 +381,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             const isCurrentDay = d === today
             const isWknd = isWeekend(d)
             const daySession = weekData?.weekSessions?.find((s) => s.date === d)
-            const hours = daySession ? calculateSessionHours(daySession) : 0
+            const baseHours = daySession ? calculateSessionHours(daySession) : 0
+            const hours = (isSelected && session) ? trackedHours : baseHours
             const isCompOff = isWknd && hours > 0
 
             return (
@@ -475,6 +539,17 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             <Text style={styles.completedDetails}>
               Recorded for {date} • {session?.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked'}
             </Text>
+
+            <View style={styles.completedActionRow}>
+              <Button
+                disabled={actionLoading}
+                label="Clear Presence"
+                onPress={confirmClearSession}
+                size="sm"
+                style={styles.clearPresenceBtn}
+                variant="outline"
+              />
+            </View>
           </View>
         ) : (
           <View style={styles.idleDisplayBox}>
@@ -737,6 +812,20 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
     borderColor: colors.borderMuted,
+  },
+  clearIconBtn: {
+    padding: 6,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.borderMuted,
+  },
+  completedActionRow: {
+    marginTop: spacing.xs,
+    alignItems: 'center',
+  },
+  clearPresenceBtn: {
+    paddingHorizontal: spacing.md,
   },
   weekBlocksSection: {
     gap: spacing.xs,

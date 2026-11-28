@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native'
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useSQLiteContext } from 'expo-sqlite'
 import {
   trackerApi,
@@ -32,7 +33,25 @@ type CalendarViewMode = 'month' | 'week' | 'day'
 
 const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
+export interface CalendarWorkStats {
+  rangeLabel: string
+  officeHours: number
+  wfhHours: number
+  totalHours: number
+  weeklyGoal: number
+  goalMet: boolean
+  remaining: number
+  progressPercent: number
+}
+
+function formatRangeDate(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+}
+
 export function CalendarScreen() {
+  const router = useRouter()
   const { colors } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
   const db = useSQLiteContext()
@@ -48,6 +67,9 @@ export function CalendarScreen() {
   const [weekData, setWeekData] = useState<CalendarWeekDTO | null>(null)
   // Day state
   const [dayData, setDayData] = useState<CalendarDayDTO | null>(null)
+  // Work Summary Banner state
+  const [workStats, setWorkStats] = useState<CalendarWorkStats | null>(null)
+  const [animatedProgress] = useState(() => new Animated.Value(0))
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -208,6 +230,52 @@ export function CalendarScreen() {
         }))
         void calendarRepo.upsertEvents(eventsToCache).catch(() => {})
       }
+
+      // Fetch Work Session stats for the active week
+      try {
+        const workRes = await trackerApi.getWorkSession(selectedDate)
+        const weekDates = workRes.weekDates || []
+        const startLabel = weekDates[0] ? formatRangeDate(weekDates[0]) : ''
+        const endLabel = weekDates[6] ? formatRangeDate(weekDates[6]) : ''
+        const rangeLabel = startLabel && endLabel ? `${startLabel} – ${endLabel}` : 'This Week'
+
+        let officeSec = (workRes.weeklyOfficeHours || 0) * 3600
+        let wfhSec = (workRes.weeklyWfhHours || 0) * 3600
+
+        // If today has an active session and today is in the active week, include live segment
+        if (workRes.activeSession && workRes.activeSession.status === 'ACTIVE' && workRes.activeSession.startedAt) {
+          const isTodayInWeek = weekDates.includes(workRes.activeSession.date)
+          if (isTodayInWeek) {
+            const seg = Math.max(0, Math.floor((Date.now() - new Date(workRes.activeSession.startedAt).getTime()) / 1000))
+            if (workRes.activeSession.mode === 'office') {
+              officeSec += seg
+            } else {
+              wfhSec += seg
+            }
+          }
+        }
+
+        const officeHours = parseFloat((officeSec / 3600).toFixed(2))
+        const wfhHours = parseFloat((wfhSec / 3600).toFixed(2))
+        const totalHours = parseFloat(((officeSec + wfhSec) / 3600).toFixed(2))
+        const weeklyGoal = workRes.weeklyGoal || 40.0
+        const goalMet = officeHours >= weeklyGoal
+        const remaining = Math.max(0, weeklyGoal - officeHours)
+        const progressPercent = Math.min(100, Math.max(0, (officeHours / weeklyGoal) * 100))
+
+        setWorkStats({
+          rangeLabel,
+          officeHours,
+          wfhHours,
+          totalHours,
+          weeklyGoal,
+          goalMet,
+          remaining,
+          progressPercent,
+        })
+      } catch {
+        // Non-fatal if work stats fail to load offline
+      }
     } catch (err) {
       // Fallback to SQLite cached events on network error
       try {
@@ -259,11 +327,29 @@ export function CalendarScreen() {
     }, [loadData])
   )
 
-  // React to cross-tab calendar & task changes immediately
+  // Animate progress bar fill smoothly
   useEffect(() => {
-    return appEvents.on('calendar:changed', () => {
+    if (workStats) {
+      Animated.timing(animatedProgress, {
+        toValue: workStats.progressPercent,
+        duration: 450,
+        useNativeDriver: false,
+      }).start()
+    }
+  }, [workStats, animatedProgress])
+
+  // React to cross-tab calendar & work session changes immediately
+  useEffect(() => {
+    const unsubCal = appEvents.on('calendar:changed', () => {
       void loadData()
     })
+    const unsubWork = appEvents.on('work_session:changed', () => {
+      void loadData()
+    })
+    return () => {
+      unsubCal()
+      unsubWork()
+    }
   }, [loadData])
 
   async function handleGoogleSync() {
@@ -696,6 +782,67 @@ export function CalendarScreen() {
           </Pressable>
         </View>
       </View>
+
+      {/* Weekly Work Hours Tracker Summary banner with completion bar */}
+      {workStats ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Work summary for ${workStats.rangeLabel}: ${workStats.officeHours.toFixed(1)} hours office out of ${workStats.weeklyGoal.toFixed(1)} hours goal`}
+          onPress={() => router.push('/work')}
+          style={styles.workBannerCard}
+        >
+          <View style={styles.workBannerTopRow}>
+            <View style={styles.workBannerTitleGroup}>
+              <View style={styles.briefcaseIconContainer}>
+                <TrackerIcon name="briefcase" size="xs" color={colors.success} />
+              </View>
+              <Text style={styles.workBannerTitleText}>
+                Work Summary ({workStats.rangeLabel})
+              </Text>
+            </View>
+            <View style={[styles.workBannerBadge, workStats.goalMet && styles.workBannerBadgeSuccess]}>
+              <Text style={[styles.workBannerBadgeText, workStats.goalMet && styles.workBannerBadgeTextSuccess]}>
+                {workStats.goalMet
+                  ? '🎉 Weekly Goal Met!'
+                  : `${workStats.remaining.toFixed(1)}h remaining`}
+              </Text>
+            </View>
+          </View>
+
+          {/* Hours breakdown row */}
+          <View style={styles.workBannerHoursRow}>
+            <Text style={styles.workBannerHoursText}>
+              Office: <Text style={styles.workBannerHoursBold}>{workStats.officeHours.toFixed(2)}h</Text>
+              <Text style={styles.workBannerGoalText}> / {workStats.weeklyGoal.toFixed(1)}h</Text>
+              {workStats.wfhHours > 0 ? (
+                <Text style={styles.workBannerWfhText}>
+                  {'  '}•{'  '}WFH: <Text style={styles.workBannerHoursBold}>{workStats.wfhHours.toFixed(2)}h</Text>
+                </Text>
+              ) : null}
+            </Text>
+            <Text style={styles.workBannerPercentText}>
+              {Math.round(workStats.progressPercent)}%
+            </Text>
+          </View>
+
+          {/* Animated Completion Progress Bar */}
+          <View style={styles.workBannerProgressTrack}>
+            <Animated.View
+              style={[
+                styles.workBannerProgressFill,
+                {
+                  width: animatedProgress.interpolate({
+                    inputRange: [0, 100],
+                    outputRange: ['0%', '100%'],
+                    extrapolate: 'clamp',
+                  }),
+                  backgroundColor: workStats.goalMet ? colors.success : colors.primary,
+                },
+              ]}
+            />
+          </View>
+        </Pressable>
+      ) : null}
 
       {error ? <ErrorView message={error} /> : null}
 
@@ -1143,5 +1290,92 @@ const createStyles = (colors: any) => StyleSheet.create({
   eventItemDesc: {
     fontSize: typography.xs.fontSize,
     color: colors.textMuted,
+  },
+  workBannerCard: {
+    backgroundColor: colors.surfaceRaised,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+    padding: spacing.sm + 2,
+    marginBottom: spacing.sm,
+    gap: spacing.xs,
+  },
+  workBannerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  workBannerTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  briefcaseIconContainer: {
+    padding: 3,
+    borderRadius: radius.sm,
+    backgroundColor: colors.successSubtle,
+  },
+  workBannerTitleText: {
+    fontSize: typography.xs.fontSize,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  workBannerBadge: {
+    paddingHorizontal: spacing.xs + 2,
+    paddingVertical: 2,
+    borderRadius: radius.full,
+    backgroundColor: colors.surface,
+    borderColor: colors.borderMuted,
+    borderWidth: 1,
+  },
+  workBannerBadgeSuccess: {
+    backgroundColor: colors.successSubtle,
+    borderColor: colors.success,
+  },
+  workBannerBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textMuted,
+  },
+  workBannerBadgeTextSuccess: {
+    color: colors.success,
+  },
+  workBannerHoursRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  workBannerHoursText: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  workBannerHoursBold: {
+    fontWeight: '700',
+    color: colors.text,
+  },
+  workBannerGoalText: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  workBannerWfhText: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  workBannerPercentText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  workBannerProgressTrack: {
+    height: 6,
+    borderRadius: radius.full,
+    backgroundColor: colors.surface,
+    borderColor: colors.borderMuted,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  workBannerProgressFill: {
+    height: '100%',
+    borderRadius: radius.full,
   },
 })

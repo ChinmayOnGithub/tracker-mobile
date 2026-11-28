@@ -37,4 +37,14 @@ describe('API Client', () => {
     unsubscribe()
     expect(fired).toBe(false)
   })
+
+  it('exposes work session CRUD methods including deleteWorkSession', () => {
+    expect(typeof trackerApi.getWorkSession).toBe('function')
+    expect(typeof trackerApi.startWorkSession).toBe('function')
+    expect(typeof trackerApi.pauseWorkSession).toBe('function')
+    expect(typeof trackerApi.resumeWorkSession).toBe('function')
+    expect(typeof trackerApi.finishWorkSession).toBe('function')
+    expect(typeof trackerApi.logManualWorkSession).toBe('function')
+    expect(typeof trackerApi.deleteWorkSession).toBe('function')
+  })
 })

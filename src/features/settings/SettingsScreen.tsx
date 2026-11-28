@@ -1,15 +1,24 @@
-import { useCallback, useMemo, useState } from 'react'
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import {
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
 import { useSQLiteContext } from 'expo-sqlite'
 import { trackerApi } from '@/api/client'
+import type { SettingsPatch, TrackerMobileSettings } from '@/api/types'
 import { useAuth } from '@/auth/AuthProvider'
 import { useEntitlements } from '@/auth/EntitlementProvider'
 import { Button } from '@/components/Button'
 import { Card } from '@/components/Card'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
-import { OutboxRepository } from '@/db/repository'
+import { OutboxRepository, SettingsRepository, SETTINGS_DEFAULTS } from '@/db/repository'
 import { drainOutbox } from '@/sync'
 import { useTheme } from '@/theme/ThemeContext'
 import {
@@ -21,6 +30,75 @@ import {
 } from '@/theme/tokens'
 import { LeaveModal } from '@/features/leave/LeaveModal'
 import { fastCache } from '@/utils/dataCache'
+import { appEvents } from '@/utils/events'
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function useSettingsSync(settingsRepo: SettingsRepository) {
+  const [settings, setSettings] = useState<TrackerMobileSettings>(SETTINGS_DEFAULTS)
+  const [syncing, setSyncing] = useState(false)
+  // Track in-flight patch to prevent stale server response from overwriting
+  // an optimistic update that was written after the request was sent.
+  const patchSeqRef = useRef(0)
+
+  const refresh = useCallback(
+    async (forceNetwork = false) => {
+      // Always render from cache first (instant paint).
+      const cached = await settingsRepo.getCached()
+      setSettings(cached)
+
+      const stale = await settingsRepo.isStale()
+      if (!forceNetwork && !stale) return
+
+      setSyncing(true)
+      try {
+        const { settings: remote } = await trackerApi.getSettings()
+        await settingsRepo.writeCache(remote)
+        setSettings(remote)
+      } catch (err) {
+        // Network unavailable – cached values remain in use, that's fine.
+        console.warn('[SettingsScreen] getSettings failed, using cache:', err)
+      } finally {
+        setSyncing(false)
+      }
+    },
+    [settingsRepo]
+  )
+
+  /** Optimistically update local state + cache then sync to server. */
+  const patch = useCallback(
+    async (delta: SettingsPatch) => {
+      const seq = ++patchSeqRef.current
+
+      // 1. Optimistic local update
+      await settingsRepo.applyOptimisticPatch(delta)
+      const updated = await settingsRepo.getCached()
+      setSettings(updated)
+      appEvents.emit('settings:changed')
+
+      // 2. Network sync (fire-and-forget; we reconcile from server response)
+      try {
+        const { settings: confirmed } = await trackerApi.updateSettings(delta)
+        // Only write if this is still the latest patch (not superseded by another call)
+        if (seq === patchSeqRef.current) {
+          await settingsRepo.writeCache(confirmed)
+          setSettings(confirmed)
+        }
+      } catch (err) {
+        console.warn('[SettingsScreen] updateSettings failed, local optimistic retained:', err)
+      }
+    },
+    [settingsRepo]
+  )
+
+  return { settings, syncing, refresh, patch }
+}
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
 
 export function SettingsScreen() {
   const { user, logout } = useAuth()
@@ -28,11 +106,15 @@ export function SettingsScreen() {
   const { mode, setMode, accent, setAccent, colors } = useTheme()
   const db = useSQLiteContext()
   const outboxRepo = useMemo(() => new OutboxRepository(db), [db])
+  const settingsRepo = useMemo(() => new SettingsRepository(db), [db])
+
+  const { settings, syncing, refresh, patch } = useSettingsSync(settingsRepo)
 
   const [pendingCount, setPendingCount] = useState<number>(0)
   const [draining, setDraining] = useState<boolean>(false)
   const [syncingCalendar, setSyncingCalendar] = useState<boolean>(false)
   const [leaveModalVisible, setLeaveModalVisible] = useState<boolean>(false)
+  const [resettingOnboarding, setResettingOnboarding] = useState<boolean>(false)
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -47,7 +129,9 @@ export function SettingsScreen() {
     useCallback(() => {
       void refreshPendingCount()
       void refreshEntitlements()
-    }, [refreshPendingCount, refreshEntitlements])
+      // Load settings from cache immediately, then re-fetch if stale.
+      void refresh()
+    }, [refreshPendingCount, refreshEntitlements, refresh])
   )
 
   const handleDrainOutbox = async () => {
@@ -72,13 +156,14 @@ export function SettingsScreen() {
       await trackerApi.syncCalendar()
       Alert.alert('Calendar Synced', 'Google Calendar 2-way sync successfully updated.')
     } catch (err) {
-      Alert.alert('Calendar Sync Failed', err instanceof Error ? err.message : 'Unable to sync calendar')
+      Alert.alert(
+        'Calendar Sync Failed',
+        err instanceof Error ? err.message : 'Unable to sync calendar'
+      )
     } finally {
       setSyncingCalendar(false)
     }
   }
-
-  const [resettingOnboarding, setResettingOnboarding] = useState<boolean>(false)
 
   const handleResetOnboarding = () => {
     Alert.alert(
@@ -97,7 +182,10 @@ export function SettingsScreen() {
               fastCache.clear()
               router.replace('/(app)/onboarding')
             } catch (err) {
-              Alert.alert('Reset Failed', err instanceof Error ? err.message : 'Failed to reset onboarding')
+              Alert.alert(
+                'Reset Failed',
+                err instanceof Error ? err.message : 'Failed to reset onboarding'
+              )
             } finally {
               setResettingOnboarding(false)
             }
@@ -126,22 +214,52 @@ export function SettingsScreen() {
     )
   }
 
+  // Appearance change handlers -------------------------------------------------
+
+  const handleThemeMode = (m: ThemeMode) => {
+    setMode(m)
+    // accent lives in SecureStore (ThemeContext), not server settings.
+    // theme mode is device-local; no server sync needed.
+  }
+
+  const handleAccent = (key: string) => {
+    setAccent(key as Parameters<typeof setAccent>[0])
+    // Sync the accent choice to the server so it persists across devices.
+    void patch({ appearance: { accent: key } })
+  }
+
+  const handleAnimationsToggle = (value: boolean) => {
+    void patch({ appearance: { animations: value ? 'on' : 'off' } })
+  }
+
+  const handleFontSize = (size: 'sm' | 'md' | 'lg') => {
+    void patch({ appearance: { fontSize: size } })
+  }
+
+  // Work hours handlers --------------------------------------------------------
+
+  const handleWeeklyGoalChange = (delta: number) => {
+    const current = settings.workHours.weeklyGoal
+    const next = Math.min(168, Math.max(1, current + delta))
+    void patch({ workHours: { weeklyGoal: next } })
+  }
+
   return (
     <Screen>
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>Settings & More</Text>
         <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-          Account, theme, offline queue, Google Calendar, and recovery bin.
+          Account, theme, work hours, offline queue, and Google Calendar.
         </Text>
       </View>
 
       {/* Appearance & Themes Card */}
       <Card style={styles.card}>
         <View style={styles.iconHeadingWrap}>
-          <View style={[styles.paletteIconWrap, { backgroundColor: `${colors.primary}22` }]}>
+          <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
             <TrackerIcon name="sparkles" size="sm" color={colors.primary} />
           </View>
-          <View style={styles.binCopyWrap}>
+          <View style={styles.copyWrap}>
             <Text style={[styles.cardHeading, { color: colors.text }]}>Appearance & Theme</Text>
             <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
               Customize mode (Dark, Light, System) and accent colors.
@@ -149,17 +267,17 @@ export function SettingsScreen() {
           </View>
         </View>
 
-        {/* Theme Mode Chips */}
+        {/* Theme Mode */}
         <Text style={[styles.subLabel, { color: colors.textMuted }]}>THEME MODE</Text>
-        <View style={styles.themeModeRow}>
+        <View style={styles.row}>
           {(['system', 'dark', 'light'] as ThemeMode[]).map((m) => {
             const active = mode === m
             return (
               <TouchableOpacity
                 key={m}
-                onPress={() => setMode(m)}
+                onPress={() => handleThemeMode(m)}
                 style={[
-                  styles.modeButton,
+                  styles.chip,
                   { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
                   active && { backgroundColor: colors.primary, borderColor: colors.primary },
                 ]}
@@ -168,7 +286,7 @@ export function SettingsScreen() {
               >
                 <Text
                   style={[
-                    styles.modeButtonText,
+                    styles.chipText,
                     { color: colors.textMuted },
                     active && { color: colors.white, fontWeight: '700' },
                   ]}
@@ -180,7 +298,7 @@ export function SettingsScreen() {
           })}
         </View>
 
-        {/* Accent Color Palette */}
+        {/* Accent Color */}
         <Text style={[styles.subLabel, { color: colors.textMuted }]}>ACCENT COLOR</Text>
         <View style={styles.accentGrid}>
           {ACCENT_OPTIONS.map((opt) => {
@@ -188,7 +306,7 @@ export function SettingsScreen() {
             return (
               <TouchableOpacity
                 key={opt.key}
-                onPress={() => setAccent(opt.key)}
+                onPress={() => handleAccent(opt.key)}
                 style={[
                   styles.accentSwatch,
                   { backgroundColor: opt.color },
@@ -197,22 +315,137 @@ export function SettingsScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`Select accent ${opt.label}`}
               >
-                {isSelected ? (
-                  <TrackerIcon name="check" size="xs" color={colors.white} />
-                ) : null}
+                {isSelected ? <TrackerIcon name="check" size="xs" color={colors.white} /> : null}
+              </TouchableOpacity>
+            )
+          })}
+        </View>
+
+        {/* Font Size */}
+        <Text style={[styles.subLabel, { color: colors.textMuted }]}>FONT SIZE</Text>
+        <View style={styles.row}>
+          {(['sm', 'md', 'lg'] as const).map((size) => {
+            const active = settings.appearance.fontSize === size
+            return (
+              <TouchableOpacity
+                key={size}
+                onPress={() => handleFontSize(size)}
+                style={[
+                  styles.chip,
+                  { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Font size ${size}`}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: colors.textMuted },
+                    active && { color: colors.white, fontWeight: '700' },
+                  ]}
+                >
+                  {size === 'sm' ? 'Small' : size === 'md' ? 'Medium' : 'Large'}
+                </Text>
+              </TouchableOpacity>
+            )
+          })}
+        </View>
+
+        {/* Animations */}
+        <View style={styles.rowBetween}>
+          <View style={styles.copyWrap}>
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Animations</Text>
+            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
+              Enable or disable UI motion effects.
+            </Text>
+          </View>
+          <Switch
+            value={settings.appearance.animations === 'on'}
+            onValueChange={handleAnimationsToggle}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={colors.white}
+            accessibilityLabel="Toggle animations"
+          />
+        </View>
+      </Card>
+
+      {/* Work Hours Card */}
+      <Card style={styles.card}>
+        <View style={styles.iconHeadingWrap}>
+          <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
+            <TrackerIcon name="clock" size="sm" color={colors.primary} />
+          </View>
+          <View style={styles.copyWrap}>
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Work Hours</Text>
+            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
+              Configure your weekly goal and work schedule.
+              {syncing ? ' Syncing…' : ''}
+            </Text>
+          </View>
+        </View>
+
+        {/* Weekly Goal */}
+        <Text style={[styles.subLabel, { color: colors.textMuted }]}>WEEKLY GOAL (HOURS)</Text>
+        <View style={styles.rowBetween}>
+          <TouchableOpacity
+            onPress={() => handleWeeklyGoalChange(-1)}
+            style={[styles.stepper, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
+            accessibilityLabel="Decrease weekly goal"
+          >
+            <Text style={[styles.stepperText, { color: colors.text }]}>−</Text>
+          </TouchableOpacity>
+          <Text style={[styles.goalValue, { color: colors.text }]}>
+            {settings.workHours.weeklyGoal}h
+          </Text>
+          <TouchableOpacity
+            onPress={() => handleWeeklyGoalChange(+1)}
+            style={[styles.stepper, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
+            accessibilityLabel="Increase weekly goal"
+          >
+            <Text style={[styles.stepperText, { color: colors.text }]}>+</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Start of Week */}
+        <Text style={[styles.subLabel, { color: colors.textMuted }]}>START OF WEEK</Text>
+        <View style={styles.row}>
+          {(['monday', 'sunday'] as const).map((day) => {
+            const active = settings.workHours.startOfWeek === day
+            return (
+              <TouchableOpacity
+                key={day}
+                onPress={() => void patch({ workHours: { startOfWeek: day } })}
+                style={[
+                  styles.chip,
+                  { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Start week on ${day}`}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: colors.textMuted },
+                    active && { color: colors.white, fontWeight: '700' },
+                  ]}
+                >
+                  {day.charAt(0).toUpperCase() + day.slice(1)}
+                </Text>
               </TouchableOpacity>
             )
           })}
         </View>
       </Card>
 
-      {/* Subscription & Plan Card */}
+      {/* Subscription Card */}
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.iconHeadingWrap}>
             <View
               style={[
-                styles.planIconWrap,
+                styles.iconWrap,
                 { backgroundColor: isPro ? colors.warningSubtle : colors.primarySubtle },
               ]}
             >
@@ -222,7 +455,7 @@ export function SettingsScreen() {
                 color={isPro ? colors.warning : colors.primary}
               />
             </View>
-            <View style={styles.binCopyWrap}>
+            <View style={styles.copyWrap}>
               <View style={styles.planHeaderRow}>
                 <Text style={[styles.cardHeading, { color: colors.text }]}>Subscription</Text>
                 <View
@@ -267,14 +500,14 @@ export function SettingsScreen() {
         )}
       </Card>
 
-      {/* Outbox & Offline Sync Card */}
+      {/* Offline Outbox Card */}
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.iconHeadingWrap}>
-            <View style={[styles.outboxIconWrap, { backgroundColor: `${colors.primary}22` }]}>
+            <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
               <TrackerIcon name="upload" size="sm" color={colors.primary} />
             </View>
-            <View style={styles.binCopyWrap}>
+            <View style={styles.copyWrap}>
               <Text style={[styles.cardHeading, { color: colors.text }]}>Offline Outbox Queue</Text>
               <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
                 {pendingCount === 0
@@ -293,14 +526,14 @@ export function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Google Calendar Integration Card */}
+      {/* Google Calendar Card */}
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.iconHeadingWrap}>
-            <View style={[styles.calendarIconWrap, { backgroundColor: colors.sky, opacity: 0.15 }]}>
+            <View style={[styles.iconWrap, { backgroundColor: `${colors.sky}22` }]}>
               <TrackerIcon name="calendar" size="sm" color={colors.sky} />
             </View>
-            <View style={styles.binCopyWrap}>
+            <View style={styles.copyWrap}>
               <Text style={[styles.cardHeading, { color: colors.text }]}>Google Calendar Sync</Text>
               <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
                 Bi-directional sync between Tracker tasks and your Google account.
@@ -318,14 +551,14 @@ export function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Time Off & Leave Card */}
+      {/* Time Off Card */}
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.iconHeadingWrap}>
-            <View style={[styles.leaveIconWrap, { backgroundColor: colors.warningSubtle }]}>
+            <View style={[styles.iconWrap, { backgroundColor: colors.warningSubtle }]}>
               <TrackerIcon name="calendar" size="sm" color={colors.warning} />
             </View>
-            <View style={styles.binCopyWrap}>
+            <View style={styles.copyWrap}>
               <Text style={[styles.cardHeading, { color: colors.text }]}>Time Off & Leave</Text>
               <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
                 View entitlements, remaining balances, and submit leave requests.
@@ -336,7 +569,7 @@ export function SettingsScreen() {
             label="Manage"
             variant="outline"
             size="sm"
-            onPress={() => setLeaveModalVisible(false || true)}
+            onPress={() => setLeaveModalVisible(true)}
             accessibilityLabel="Manage Time Off and Leave"
           />
         </View>
@@ -346,10 +579,10 @@ export function SettingsScreen() {
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.iconHeadingWrap}>
-            <View style={[styles.vaultIconWrap, { backgroundColor: colors.indigoSubtle }]}>
+            <View style={[styles.iconWrap, { backgroundColor: colors.indigoSubtle }]}>
               <TrackerIcon name="lock" size="sm" color={colors.indigo} />
             </View>
-            <View style={styles.binCopyWrap}>
+            <View style={styles.copyWrap}>
               <Text style={[styles.cardHeading, { color: colors.text }]}>Secure Vault</Text>
               <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
                 Encrypted files, private documents, and folder management.
@@ -366,14 +599,14 @@ export function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Bin / Data Recovery Card */}
+      {/* Bin Card */}
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.iconHeadingWrap}>
-            <View style={[styles.binIconWrap, { backgroundColor: colors.coralSubtle }]}>
+            <View style={[styles.iconWrap, { backgroundColor: colors.coralSubtle }]}>
               <TrackerIcon name="trash" size="sm" color={colors.coral} />
             </View>
-            <View style={styles.binCopyWrap}>
+            <View style={styles.copyWrap}>
               <Text style={[styles.cardHeading, { color: colors.text }]}>Bin / Recovery</Text>
               <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
                 Recover soft-deleted journals, habits, notes, vault files, and weight records.
@@ -390,33 +623,35 @@ export function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Account Info Card */}
+      {/* Account Card */}
       <Card style={styles.card}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Account</Text>
-        <View style={styles.item}>
+        <View style={styles.infoRow}>
           <Text style={[styles.label, { color: colors.textMuted }]}>Username</Text>
-          <Text style={[styles.value, { color: colors.text }]}>{user?.username ?? 'Not signed in'}</Text>
+          <Text style={[styles.value, { color: colors.text }]}>{user?.username ?? '—'}</Text>
         </View>
         {user?.email ? (
-          <View style={styles.item}>
+          <View style={styles.infoRow}>
             <Text style={[styles.label, { color: colors.textMuted }]}>Email</Text>
             <Text style={[styles.value, { color: colors.text }]}>{user.email}</Text>
           </View>
         ) : null}
-        <View style={styles.item}>
+        <View style={styles.infoRow}>
           <Text style={[styles.label, { color: colors.textMuted }]}>Account Role</Text>
-          <Text style={[styles.value, { color: colors.text }]}>{user?.isOwner ? 'Owner / Admin' : 'Member'}</Text>
+          <Text style={[styles.value, { color: colors.text }]}>
+            {user?.isOwner ? 'Owner / Admin' : 'Member'}
+          </Text>
         </View>
       </Card>
 
-      {/* Developer / Testing Card */}
+      {/* Developer & Testing Card */}
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.iconHeadingWrap}>
-            <View style={[styles.paletteIconWrap, { backgroundColor: `${colors.primary}22` }]}>
+            <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
               <TrackerIcon name="wrench" size="sm" color={colors.primary} />
             </View>
-            <View style={styles.binCopyWrap}>
+            <View style={styles.copyWrap}>
               <Text style={[styles.cardHeading, { color: colors.text }]}>Developer & Testing</Text>
               <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
                 Reset onboarding state to test first-day setup flow.
@@ -434,15 +669,16 @@ export function SettingsScreen() {
         </View>
       </Card>
 
-      {/* Offline & Sync Architecture */}
+      {/* Offline Architecture Info */}
       <Card style={styles.card}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Offline & Local Storage</Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
-          The mobile client caches activities, calendar events, work sessions, journal entries, and notes locally in SQLite for rapid offline viewing. Auth tokens are secured inside Android Keystore / iOS Keychain via Expo SecureStore.
+          The mobile client caches activities, calendar events, work sessions, journal entries,
+          notes, and settings locally in SQLite for rapid offline viewing. Auth tokens and theme
+          preferences are secured inside Android Keystore / iOS Keychain via Expo SecureStore.
         </Text>
       </Card>
 
-      {/* Sign Out */}
       <Button
         label="Sign out"
         onPress={handleSignOut}
@@ -452,18 +688,17 @@ export function SettingsScreen() {
         accessibilityLabel="Sign out of Tracker"
       />
 
-      <LeaveModal
-        visible={leaveModalVisible}
-        onClose={() => setLeaveModalVisible(false)}
-      />
+      <LeaveModal visible={leaveModalVisible} onClose={() => setLeaveModalVisible(false)} />
     </Screen>
   )
 }
 
+// ---------------------------------------------------------------------------
+// Styles
+// ---------------------------------------------------------------------------
+
 const styles = StyleSheet.create({
-  header: {
-    gap: spacing.xs,
-  },
+  header: { gap: spacing.xs },
   title: {
     fontSize: typography.hero.fontSize,
     lineHeight: typography.hero.lineHeight,
@@ -473,75 +708,28 @@ const styles = StyleSheet.create({
     fontSize: typography.sm.fontSize,
     lineHeight: typography.sm.lineHeight,
   },
-  card: {
-    gap: spacing.sm,
-    padding: spacing.md,
-  },
+  card: { gap: spacing.sm, padding: spacing.md },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
+  row: { flexDirection: 'row', gap: spacing.sm },
   iconHeadingWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     flex: 1,
   },
-  paletteIconWrap: {
+  iconWrap: {
     width: 40,
     height: 40,
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  planIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outboxIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  calendarIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  leaveIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  vaultIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  binIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  binCopyWrap: {
-    flex: 1,
-    gap: 2,
-  },
+  copyWrap: { flex: 1, gap: 2 },
   planHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -552,28 +740,19 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radius.sm,
   },
-  planBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
+  planBadgeText: { fontSize: 10, fontWeight: '800' },
   cardHeading: {
     fontSize: typography.md.fontSize,
     fontWeight: '700',
   },
-  cardSubtext: {
-    fontSize: typography.xs.fontSize,
-  },
+  cardSubtext: { fontSize: typography.xs.fontSize },
   subLabel: {
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.5,
     marginTop: spacing.xs,
   },
-  themeModeRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  modeButton: {
+  chip: {
     flex: 1,
     paddingVertical: 8,
     borderRadius: radius.sm,
@@ -581,10 +760,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modeButtonText: {
-    fontSize: typography.xs.fontSize,
-    fontWeight: '600',
-  },
+  chipText: { fontSize: typography.xs.fontSize, fontWeight: '600' },
   accentGrid: {
     flexDirection: 'row',
     gap: spacing.sm,
@@ -597,8 +773,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  accentSwatchActive: {
-    borderWidth: 3,
+  accentSwatchActive: { borderWidth: 3 },
+  stepper: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperText: { fontSize: 22, fontWeight: '700', lineHeight: 26 },
+  goalValue: {
+    fontSize: typography.xl?.fontSize ?? 20,
+    fontWeight: '800',
+    textAlign: 'center',
+    flex: 1,
   },
   sectionTitle: {
     fontSize: typography.sm.fontSize,
@@ -606,24 +795,16 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
-  item: {
+  infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  label: {
-    fontSize: typography.sm.fontSize,
-  },
-  value: {
-    fontSize: typography.sm.fontSize,
-    fontWeight: '600',
-  },
+  label: { fontSize: typography.sm.fontSize },
+  value: { fontSize: typography.sm.fontSize, fontWeight: '600' },
   body: {
     fontSize: typography.sm.fontSize,
     lineHeight: typography.sm.lineHeight,
   },
-  signOutButton: {
-    marginTop: spacing.sm,
-    marginBottom: spacing.xl,
-  },
+  signOutButton: { marginTop: spacing.sm, marginBottom: spacing.xl },
 })

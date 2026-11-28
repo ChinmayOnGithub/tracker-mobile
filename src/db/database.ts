@@ -128,6 +128,7 @@ export async function clearUserLocalData(db: SQLiteDatabase): Promise<void> {
       DELETE FROM tombstones;
       DELETE FROM onboarding_state;
       DELETE FROM sync_state;
+      DELETE FROM user_settings;
     `)
   })
 }

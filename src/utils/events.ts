@@ -10,6 +10,7 @@ export type AppEventType =
   | 'work_session:changed'
   | 'sync:completed'
   | 'date:changed'
+  | 'settings:changed'
 
 type Listener = () => void
 

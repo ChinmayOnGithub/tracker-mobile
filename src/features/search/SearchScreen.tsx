@@ -181,7 +181,7 @@ export function SearchScreen() {
   ), [colors.border, colors.primary, colors.surface, colors.text, colors.textMuted, query, searching])
 
   const renderEmpty = useMemo(() => {
-    if (searching) return null
+    if (searching) return undefined
     if (query.trim() && results.length === 0) {
       return (
         <View style={styles.center}>

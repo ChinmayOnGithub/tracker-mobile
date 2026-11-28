@@ -210,6 +210,23 @@ export const MIGRATIONS: Migration[] = [
       `)
     },
   },
+  {
+    version: 6,
+    name: 'user_settings_cache',
+    up: async (db: SQLiteDatabase) => {
+      await db.execAsync(`
+        -- Local cache of the server-authoritative TrackerMobileSettings.
+        -- Keyed by module name to mirror the UserSetting Prisma model.
+        -- Sensitive preferences (accent, theme mode) remain in SecureStore;
+        -- only non-sensitive structured config is cached here.
+        CREATE TABLE IF NOT EXISTS user_settings (
+          module      TEXT PRIMARY KEY NOT NULL,
+          config_json TEXT NOT NULL,
+          synced_at   TEXT NOT NULL
+        );
+      `)
+    },
+  },
 ]
 
 export async function migrateDatabase(db: SQLiteDatabase): Promise<void> {
