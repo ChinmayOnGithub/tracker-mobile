@@ -48,7 +48,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         val mode = work.optString("mode", "").uppercase(Locale.US)
                         val elapsedSeconds = work.optLong("elapsedSeconds", 0L).coerceAtLeast(0L)
                         val dailyTotalHours = work.optDouble("dailyTotalHours", elapsedSeconds / 3600.0)
-                        val weeklyOfficeHours = work.optDouble("weeklyOfficeHours", 0.0)
+                        val weeklyTotalHours = work.optDouble("weeklyTotalHours", 0.0)
                         val weeklyGoal = work.optDouble("weeklyGoal", 40.0)
 
                         val badgeText = when {
@@ -96,13 +96,13 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         }
 
                         val progressPercent = if (weeklyGoal > 0.0) {
-                            ((weeklyOfficeHours / weeklyGoal) * 100.0).toInt().coerceIn(0, 100)
+                            ((weeklyTotalHours / weeklyGoal) * 100.0).toInt().coerceIn(0, 100)
                         } else {
                             0
                         }
                         views.setTextViewText(
                             R.id.work_widget_weekly_text,
-                            String.format(Locale.US, "%.2fh / %.2fh", weeklyOfficeHours, weeklyGoal)
+                            String.format(Locale.US, "%.2fh / %.2fh", weeklyTotalHours, weeklyGoal)
                         )
                         views.setProgressBar(R.id.work_widget_progress_bar, 100, progressPercent, false)
                     }
@@ -112,8 +112,8 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // Click deep link directly to tracker://work
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker://work")).apply {
+            // Open Today so the timer card and analytics stay in the app's primary flow.
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker:///")).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val pendingIntent = PendingIntent.getActivity(
@@ -123,6 +123,37 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.work_widget_container, pendingIntent)
+
+            val currentStatus = runCatching {
+                JSONObject(snapshotJsonStr ?: "{}").optJSONObject("work")
+                    ?.optString("status", "IDLE") ?: "IDLE"
+            }.getOrDefault("IDLE")
+            val action = when (currentStatus) {
+                "ACTIVE" -> "finish"
+                "PAUSED" -> "resume"
+                else -> "start"
+            }
+            views.setTextViewText(
+                R.id.work_widget_action_button,
+                when (action) {
+                    "finish" -> "STOP WORK"
+                    "resume" -> "RESUME WORK"
+                    else -> "START WORK"
+                }
+            )
+            val actionIntent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("tracker:///?widgetAction=$action&widgetRequest=${System.currentTimeMillis()}")
+            ).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val actionPendingIntent = PendingIntent.getActivity(
+                context,
+                1000 + appWidgetId,
+                actionIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.work_widget_action_button, actionPendingIntent)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
