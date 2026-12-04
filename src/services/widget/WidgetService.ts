@@ -39,8 +39,9 @@ export class WidgetService {
     const completedTasks = occurrences.filter((t) => t.isCompleted)
     const pendingTasks = occurrences.filter((t) => !t.isCompleted && !t.isCanceled && !t.isPostponed)
 
+    // Canceled and postponed items are not actionable tasks for today's progress.
     const completedCount = completedTasks.length
-    const totalCount = occurrences.length
+    const totalCount = completedTasks.length + pendingTasks.length
     const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0
 
     // Next task to show on widget
