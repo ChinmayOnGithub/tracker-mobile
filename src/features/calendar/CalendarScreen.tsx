@@ -168,15 +168,23 @@ export function CalendarScreen() {
       setLoading(true)
     }
 
+    const deviceTimezone = (() => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+      } catch {
+        return undefined
+      }
+    })()
+
     try {
       if (viewMode === 'month') {
         const monthStr = `${currentYear}-${String(currentMonth).padStart(2, '0')}`
-        const res = await trackerApi.getCalendarMonth(monthStr)
+        const res = await trackerApi.getCalendarMonth(monthStr, deviceTimezone)
         setMonthSummaries(res.summaries || [])
         fastCache.set(`cal:month:${monthStr}`, res.summaries || [])
       } else if (viewMode === 'week') {
         const startOfWeek = getStartOfWeek(selectedDate)
-        const res = await trackerApi.getCalendarWeek(startOfWeek)
+        const res = await trackerApi.getCalendarWeek(startOfWeek, deviceTimezone)
         setWeekData(res.week)
         fastCache.set(`cal:week:${startOfWeek}`, res.week)
 
@@ -238,7 +246,7 @@ export function CalendarScreen() {
 
       // Fetch Work Session stats for the active week
       try {
-        const workRes = await trackerApi.getWorkSession(selectedDate)
+        const workRes = await trackerApi.getWorkSession(selectedDate, undefined, undefined, true)
         const weekDates = workRes.weekDates || []
         const startLabel = weekDates[0] ? formatRangeDate(weekDates[0]) : ''
         const endLabel = weekDates[6] ? formatRangeDate(weekDates[6]) : ''
@@ -247,10 +255,12 @@ export function CalendarScreen() {
         const officeHours = workRes.weeklyOfficeHours ?? 0
         const wfhHours = workRes.weeklyWfhHours ?? 0
         const totalHours = workRes.weeklyTotalHours ?? officeHours + wfhHours
-        const weeklyGoal = workRes.weeklyGoal || 40.0
+        const weeklyGoal = workRes.weeklyGoal ?? 27
         const goalMet = officeHours >= weeklyGoal
         const remaining = Math.max(0, weeklyGoal - officeHours)
-        const progressPercent = Math.min(100, Math.max(0, (officeHours / weeklyGoal) * 100))
+        const progressPercent = weeklyGoal > 0
+          ? Math.min(100, Math.max(0, (officeHours / weeklyGoal) * 100))
+          : 0
 
         setWorkStats({
           rangeLabel,

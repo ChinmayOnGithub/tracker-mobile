@@ -42,6 +42,7 @@ export function WorkScreen() {
 
   const [period, setPeriod] = useState<PeriodType>('week')
   const [baseDate, setBaseDate] = useState<string>(today)
+  const [weekStartDay, setWeekStartDay] = useState<'monday' | 'sunday'>('monday')
   const [sessions, setSessions] = useState<WorkSession[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -53,7 +54,7 @@ export function WorkScreen() {
     const month = (parts[1] || 1) - 1 // 0-indexed
 
     if (period === 'week') {
-      const week = getWeekDates(baseDate, 'monday')
+      const week = getWeekDates(baseDate, weekStartDay)
       const start = week[0] || baseDate
       const end = week[6] || baseDate
       const startParts = start.split('-')
@@ -78,14 +79,17 @@ export function WorkScreen() {
     const start = `${year}-01-01`
     const end = `${year}-12-31`
     return { startDate: start, endDate: end, label: `${year}` }
-  }, [period, baseDate])
+  }, [period, baseDate, weekStartDay])
 
   const loadData = useCallback(async (isPull = false) => {
     if (isPull) setRefreshing(true)
     else setLoading(true)
 
     try {
-      const res = await trackerApi.getWorkSession(undefined, startDate, endDate)
+      const res = await trackerApi.getWorkSession(undefined, startDate, endDate, true)
+      if (res.weekStartDay && res.weekStartDay !== weekStartDay) {
+        setWeekStartDay(res.weekStartDay)
+      }
       const list = res.rangeSessions || res.weekSessions || []
       setSessions(list)
     } catch {
@@ -189,7 +193,7 @@ export function WorkScreen() {
   // Week View Chart Data (7 days: Mon-Sun)
   const weekChartData = useMemo(() => {
     if (period !== 'week') return []
-    const week = getWeekDates(baseDate, 'monday')
+    const week = getWeekDates(baseDate, weekStartDay)
     return week.map((d) => {
       const daySessions = sessions.filter((s) => s.date === d)
       let dayHours = 0
@@ -214,7 +218,7 @@ export function WorkScreen() {
         isWeekend: isWeekend(d),
       }
     })
-  }, [period, baseDate, sessions])
+  }, [period, baseDate, weekStartDay, sessions])
 
   // Month View Chart Data (grouped by week / weeks of month)
   const monthChartData = useMemo(() => {
@@ -253,7 +257,7 @@ export function WorkScreen() {
     }
 
     return buckets
-  }, [period, baseDate, sessions])
+  }, [period, baseDate, weekStartDay, sessions])
 
   // Year View Chart Data (12 months: Jan-Dec)
   const yearChartData = useMemo(() => {
@@ -284,7 +288,7 @@ export function WorkScreen() {
         wfhHours: wfh,
       }
     })
-  }, [period, baseDate, sessions])
+  }, [period, baseDate, weekStartDay, sessions])
 
   const maxChartHours = useMemo(() => {
     if (period === 'week') {

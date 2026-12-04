@@ -96,6 +96,7 @@ export interface WorkSession {
   endedAt: string | null
   durationMinutes: number
   durationSeconds?: number
+  elapsedSeconds?: number
   loggingMode: 'timer' | 'manual'
   manualMinutes?: number
   createdAt?: string
@@ -105,13 +106,16 @@ export interface WorkSession {
 export interface WorkSessionResponse {
   activeSession: WorkSession | null
   sessionForDate: WorkSession | null
+  sessionsForDate?: WorkSession[]
   weekDates?: string[]
+  weekStartDay?: 'monday' | 'sunday'
   weekSessions?: WorkSession[]
   rangeSessions?: WorkSession[]
   weeklyTotalHours?: number
   weeklyOfficeHours?: number
   weeklyWfhHours?: number
   weeklyGoal?: number
+  serverNow?: string
 }
 
 export interface WeightRecord {

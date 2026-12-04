@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
+  AppState,
   Pressable,
   StyleSheet,
   Text,
@@ -13,7 +14,6 @@ import { Button } from '@/components/Button'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
 import {
-  calculateSessionHours,
   formatHoursTwoDecimals,
   formatTimer,
   getDayOfMonth,
@@ -30,16 +30,30 @@ interface WorkSessionCardProps {
   onSelectDate?: (date: string) => void
 }
 
+function getStoredSessionSeconds(s: WorkSession): number {
+  if (typeof s.elapsedSeconds === 'number' && s.elapsedSeconds >= 0) {
+    return s.elapsedSeconds
+  }
+  if (typeof s.durationSeconds === 'number' && s.durationSeconds > 0) {
+    return s.durationSeconds
+  }
+  return Math.max(0, (s.durationMinutes || 0) * 60)
+}
+
 export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const router = useRouter()
   const today = todayYmd()
 
   const [session, setSession] = useState<WorkSession | null>(null)
+  const [sessionsForDate, setSessionsForDate] = useState<WorkSession[]>([])
   const [weekData, setWeekData] = useState<WorkSessionResponse | null>(null)
+  const [fetchedAtMs, setFetchedAtMs] = useState<number>(() => Date.now())
+  const [tickDeltaSec, setTickDeltaSec] = useState<number>(0)
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const requestSeqRef = useRef(0)
 
   // Configuration when starting / logging
   const [loggingType, setLoggingType] = useState<'timer' | 'manual'>('timer')
@@ -47,69 +61,114 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [inTime, setInTime] = useState<string>('')
   const [manualHours, setManualHours] = useState<string>('8.00')
 
-  // Load session and week data
-  const loadData = useCallback(async () => {
-    setSession(null)
-    try {
-      const res = await trackerApi.getWorkSession(date)
-      setWeekData(res)
-      const current =
-        (res.activeSession?.date === date ? res.activeSession : null) ||
-        res.sessionForDate ||
-        null
-      setSession(current)
-    } catch {
-      // Ignore network errors on initial load
-    } finally {
-      setLoading(false)
-    }
-  }, [date])
+  // Load session and week data; fresh=true bypasses GET deduplication after mutations
+  const loadData = useCallback(
+    async (fresh = false) => {
+      const seq = ++requestSeqRef.current
+      if (!fresh) {
+        setSession(null)
+        setSessionsForDate([])
+      }
+      try {
+        const res = await trackerApi.getWorkSession(date, undefined, undefined, fresh)
+        if (seq !== requestSeqRef.current) return
+
+        const nowMs = res.serverNow ? new Date(res.serverNow).getTime() : Date.now()
+        setFetchedAtMs(Number.isFinite(nowMs) ? nowMs : Date.now())
+        setTickDeltaSec(0)
+        setWeekData(res)
+
+        const dateSessions =
+          res.sessionsForDate ?? (res.sessionForDate ? [res.sessionForDate] : [])
+        setSessionsForDate(dateSessions)
+
+        const activeOnDate =
+          res.activeSession?.date === date ? res.activeSession : null
+        const primary =
+          activeOnDate ||
+          dateSessions.find((s) => s.status === 'ACTIVE') ||
+          dateSessions.find((s) => s.status === 'PAUSED') ||
+          dateSessions[dateSessions.length - 1] ||
+          null
+        setSession(primary)
+      } catch {
+        // Ignore network errors on background load
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setLoading(false)
+        }
+      }
+    },
+    [date]
+  )
 
   useEffect(() => {
-    void loadData()
+    void loadData(false)
   }, [loadData])
 
-  // Timer interval for active session
+  // Smooth 1s display interpolation strictly for an active running session (never mutates server state)
   useEffect(() => {
-    if (!session || session.date !== date || session.status !== 'ACTIVE' || !session.startedAt) {
-      const staticSeconds = session
-        ? session.durationSeconds && session.durationSeconds > 0
-          ? session.durationSeconds
-          : (session.durationMinutes || 0) * 60
-        : 0
-      setElapsedSeconds(staticSeconds)
+    const activeWeekSession = weekData?.activeSession
+    const hasRunningWeekSession = activeWeekSession?.status === 'ACTIVE' && !!activeWeekSession.startedAt
+    const hasRunningSelectedSession =
+      session && session.date === date && session.status === 'ACTIVE' && !!session.startedAt
+
+    if (!hasRunningSelectedSession) {
+      setElapsedSeconds(session ? getStoredSessionSeconds(session) : 0)
+    }
+
+    if (!hasRunningSelectedSession && !hasRunningWeekSession) {
+      setTickDeltaSec(0)
       return
     }
 
-    const started = new Date(session.startedAt).getTime()
-    const baseSeconds =
-      session.durationSeconds && session.durationSeconds > 0
+    const baseSelectedSeconds = session
+      ? typeof session.durationSeconds === 'number' && session.durationSeconds > 0
         ? session.durationSeconds
         : (session.durationMinutes || 0) * 60
+      : 0
+    const selectedStartMs = session?.startedAt ? new Date(session.startedAt).getTime() : 0
 
-    const computeElapsed = () => {
-      const segSeconds = Math.max(0, Math.floor((Date.now() - started) / 1000))
-      return baseSeconds + segSeconds
+    const updateTick = () => {
+      const now = Date.now()
+      setTickDeltaSec(Math.max(0, Math.floor((now - fetchedAtMs) / 1000)))
+      if (hasRunningSelectedSession && Number.isFinite(selectedStartMs)) {
+        const segSeconds = Math.max(0, Math.floor((now - selectedStartMs) / 1000))
+        setElapsedSeconds(baseSelectedSeconds + segSeconds)
+      }
     }
 
-    const timerId = setTimeout(() => {
-      setElapsedSeconds(computeElapsed())
-    }, 0)
+    updateTick()
+    const interval = setInterval(updateTick, 1000)
 
-    const interval = setInterval(() => {
-      setElapsedSeconds(computeElapsed())
-    }, 1000)
+    // Authoritative server sync every 5 seconds while any session is ACTIVE
+    const syncInterval = setInterval(() => {
+      void loadData(true)
+    }, 5000)
 
     return () => {
-      clearTimeout(timerId)
       clearInterval(interval)
+      clearInterval(syncInterval)
     }
-  }, [session])
+  }, [session, date, weekData?.activeSession, fetchedAtMs, loadData])
 
-  // All 7 days of the week (Monday through Sunday)
+  // Refresh from authoritative server when app returns to foreground
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void loadData(true)
+      }
+    })
+    return () => sub.remove()
+  }, [loadData])
+
+  // 7 days of the week aligned to server's weekStartDay setting
   const weekDays = useMemo(() => {
-    return getWeekDates(date, 'monday')
-  }, [date])
+    if (weekData?.weekDates && weekData.weekDates.length === 7) {
+      return weekData.weekDates
+    }
+    return getWeekDates(date, weekData?.weekStartDay ?? 'monday')
+  }, [date, weekData?.weekDates, weekData?.weekStartDay])
 
   const handleStartTimer = async () => {
     setActionLoading(true)
@@ -122,7 +181,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       )
       setSession(res.session)
       setInTime('')
-      await loadData()
+      await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
@@ -145,7 +204,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const durationMinutes = Math.round(hours * 60)
       const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes)
       setSession(res.session)
-      await loadData()
+      await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
@@ -157,35 +216,12 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   const handlePause = async () => {
     if (!session || session.status !== 'ACTIVE') return
-    const now = Date.now()
-    const started = session.startedAt ? new Date(session.startedAt).getTime() : now
-    const segSeconds = Math.max(0, Math.floor((now - started) / 1000))
-    const baseSeconds =
-      session.durationSeconds && session.durationSeconds > 0
-        ? session.durationSeconds
-        : (session.durationMinutes || 0) * 60
-    const totalAccumulated = baseSeconds + segSeconds
-
-    // Optimistically freeze timer immediately
-    setSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: 'PAUSED',
-            startedAt: null,
-            durationSeconds: totalAccumulated,
-            durationMinutes: Math.round(totalAccumulated / 60),
-          }
-        : null
-    )
-    setElapsedSeconds(totalAccumulated)
-
     setActionLoading(true)
     setError(null)
     try {
       const res = await trackerApi.pauseWorkSession(session.id)
       setSession(res.session)
-      await loadData()
+      await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
@@ -197,24 +233,12 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   const handleResume = async () => {
     if (!session || session.status !== 'PAUSED') return
-    const nowIso = new Date().toISOString()
-
-    setSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: 'ACTIVE',
-            startedAt: nowIso,
-          }
-        : null
-    )
-
     setActionLoading(true)
     setError(null)
     try {
       const res = await trackerApi.resumeWorkSession(session.id)
       setSession(res.session)
-      await loadData()
+      await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
@@ -226,37 +250,12 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   const handleFinish = async () => {
     if (!session) return
-    const now = Date.now()
-    let totalSec =
-      session.durationSeconds && session.durationSeconds > 0
-        ? session.durationSeconds
-        : (session.durationMinutes || 0) * 60
-
-    if (session.status === 'ACTIVE' && session.startedAt) {
-      const segSeconds = Math.max(0, Math.floor((now - new Date(session.startedAt).getTime()) / 1000))
-      totalSec += segSeconds
-    }
-
-    setSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            status: 'COMPLETED',
-            startedAt: null,
-            endedAt: new Date().toISOString(),
-            durationSeconds: totalSec,
-            durationMinutes: Math.round(totalSec / 60),
-          }
-        : null
-    )
-    setElapsedSeconds(totalSec)
-
     setActionLoading(true)
     setError(null)
     try {
       const res = await trackerApi.finishWorkSession(session.id)
       setSession(res.session)
-      await loadData()
+      await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
@@ -266,15 +265,18 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     }
   }
 
-  const handleClearSession = async () => {
-    if (!session) return
+  const handleClearSession = async (targetSessionId?: string) => {
+    const idToDelete = targetSessionId ?? session?.id
+    if (!idToDelete) return
     setActionLoading(true)
     setError(null)
     try {
-      await trackerApi.deleteWorkSession(session.id)
-      setSession(null)
-      setElapsedSeconds(0)
-      await loadData()
+      await trackerApi.deleteWorkSession(idToDelete)
+      if (!targetSessionId || targetSessionId === session?.id) {
+        setSession(null)
+        setElapsedSeconds(0)
+      }
+      await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
@@ -284,64 +286,65 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     }
   }
 
-  const confirmClearSession = () => {
-    if (!session) return
+  const confirmClearSession = (targetSession?: WorkSession) => {
+    const target = targetSession ?? session
+    if (!target) return
     Alert.alert(
       'Clear Work Session',
-      `Are you sure you want to clear the ${session.mode.toUpperCase()} work session for ${date}? This will reset tracked hours.`,
+      `Are you sure you want to clear this ${target.mode.toUpperCase()} work session for ${date}?`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Clear', style: 'destructive', onPress: () => void handleClearSession() },
+        { text: 'Clear', style: 'destructive', onPress: () => void handleClearSession(target.id) },
       ]
     )
   }
 
-  const isRunning = session?.status === 'ACTIVE'
-  const isPaused = session?.status === 'PAUSED'
-  const isCompleted = session?.status === 'COMPLETED'
+  const isRunning = session?.date === date && session?.status === 'ACTIVE'
+  const isPaused = session?.date === date && session?.status === 'PAUSED'
+  const isCompleted = session?.date === date && session?.status === 'COMPLETED'
 
   const displaySeconds = isRunning
     ? elapsedSeconds
-    : session?.durationSeconds && session.durationSeconds > 0
-      ? session.durationSeconds
-      : (session?.durationMinutes || 0) * 60
+    : session
+      ? getStoredSessionSeconds(session)
+      : 0
 
-  const trackedHours = displaySeconds / 3600
-
-  // Calculate live office and total hours from weekSessions without double-counting
-  const { weeklyOfficeHours, weeklyTotalHours } = useMemo(() => {
-    const sessions = weekData?.weekSessions ?? []
-    if (sessions.length === 0) {
-      return {
-        weeklyOfficeHours: weekData?.weeklyOfficeHours || 0,
-        weeklyTotalHours: weekData?.weeklyTotalHours || 0,
+  // Combined total seconds across ALL sessions on the selected date
+  const totalDaySeconds = useMemo(() => {
+    if (sessionsForDate.length === 0) return displaySeconds
+    return sessionsForDate.reduce((sum, s) => {
+      if (isRunning && session && s.id === session.id) {
+        return sum + elapsedSeconds
       }
-    }
-    let officeSec = 0
-    let totalSec = 0
-    for (const ws of sessions) {
-      const sec =
-        isRunning && session && ws.id === session.id
-          ? elapsedSeconds
-          : ws.durationSeconds && ws.durationSeconds > 0
-            ? ws.durationSeconds
-            : (ws.durationMinutes || 0) * 60
-      totalSec += sec
-      if (ws.mode === 'office') {
-        officeSec += sec
+      return sum + getStoredSessionSeconds(s)
+    }, 0)
+  }, [sessionsForDate, isRunning, session, elapsedSeconds, displaySeconds])
+
+  const trackedHours = totalDaySeconds / 3600
+
+  // Authoritative weekly totals from server + smooth live tick delta for an active session in weekDays
+  const { weeklyOfficeHours, weeklyTotalHours } = useMemo(() => {
+    const baseOffice = weekData?.weeklyOfficeHours ?? 0
+    const baseTotal = weekData?.weeklyTotalHours ?? 0
+    const active = weekData?.activeSession
+    if (active && active.status === 'ACTIVE' && weekDays.includes(active.date)) {
+      const deltaHours = tickDeltaSec / 3600
+      return {
+        weeklyOfficeHours: baseOffice + (active.mode === 'office' ? deltaHours : 0),
+        weeklyTotalHours: baseTotal + deltaHours,
       }
     }
     return {
-      weeklyOfficeHours: officeSec / 3600,
-      weeklyTotalHours: totalSec / 3600,
+      weeklyOfficeHours: baseOffice,
+      weeklyTotalHours: baseTotal,
     }
-  }, [weekData, isRunning, session, elapsedSeconds])
+  }, [weekData?.weeklyOfficeHours, weekData?.weeklyTotalHours, weekData?.activeSession, weekDays, tickDeltaSec])
 
   if (loading) {
     return null
   }
-  const weeklyGoal = weekData?.weeklyGoal || 40.0
-  const completedBarWidth = Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100)
+  const weeklyGoal = weekData?.weeklyGoal ?? 27
+  const completedBarWidth = weeklyGoal > 0 ? Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100) : 0
   const isGoalMet = weeklyOfficeHours >= weeklyGoal
 
   return (
@@ -372,7 +375,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           {session ? (
             <Pressable
               accessibilityLabel="Clear current work session"
-              onPress={confirmClearSession}
+              onPress={() => confirmClearSession()}
               style={styles.clearIconBtn}
             >
               <TrackerIcon name="trash-2" size="xs" color={colors.textMuted} />
@@ -389,10 +392,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         </View>
       </View>
 
-      {/* 7-Day Week Blocks with 2-Decimal Precision */}
+      {/* 7-Day Week Blocks with 2-Decimal Precision (sums ALL sessions per day) */}
       <View style={styles.weekBlocksSection}>
         <View style={styles.weekBlocksHeader}>
-          <Text style={styles.sectionSubtitle}>WEEK PRESENCE (MON – SUN)</Text>
+          <Text style={styles.sectionSubtitle}>
+            {weekData?.weekStartDay === 'sunday'
+              ? 'WEEK PRESENCE (SUN – SAT)'
+              : 'WEEK PRESENCE (MON – SUN)'}
+          </Text>
           <Text style={styles.sectionMeta}>
             Total: {formatHoursTwoDecimals(weeklyTotalHours)}
           </Text>
@@ -403,9 +410,19 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             const isSelected = d === date
             const isCurrentDay = d === today
             const isWknd = isWeekend(d)
-            const daySession = weekData?.weekSessions?.find((s) => s.date === d)
-            const baseHours = daySession ? calculateSessionHours(daySession) : 0
-            const hours = (isSelected && session) ? trackedHours : baseHours
+            const daySessions = (weekData?.weekSessions ?? []).filter((s) => s.date === d)
+            const activeOnDay =
+              weekData?.activeSession?.date === d && weekData.activeSession.status === 'ACTIVE'
+            const daySec = daySessions.reduce((sum, s) => {
+              const base = getStoredSessionSeconds(s)
+              if (activeOnDay && s.id === weekData?.activeSession?.id) {
+                return sum + base + tickDeltaSec
+              }
+              return sum + base
+            }, 0)
+            const baseHours = daySec / 3600
+            const hours = isSelected && sessionsForDate.length > 0 ? trackedHours : baseHours
+            const primaryDaySession = daySessions[daySessions.length - 1]
             const isCompOff = isWknd && hours > 0
 
             return (
@@ -455,9 +472,9 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 <View style={styles.statusIndicator}>
                   {isCompOff ? (
                     <Text style={styles.compOffTag}>Comp</Text>
-                  ) : daySession?.mode === 'office' ? (
+                  ) : primaryDaySession?.mode === 'office' ? (
                     <View style={[styles.modeDot, { backgroundColor: colors.success }]} />
-                  ) : daySession?.mode === 'wfh' ? (
+                  ) : primaryDaySession?.mode === 'wfh' ? (
                     <View style={[styles.modeDot, { backgroundColor: colors.warning }]} />
                   ) : (
                     <Text style={styles.dashText}>-</Text>
@@ -560,19 +577,55 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             </Text>
 
             <Text style={styles.completedDetails}>
-              Recorded for {date} • {session?.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked'}
+              {sessionsForDate.length > 1
+                ? `${sessionsForDate.length} sessions recorded for ${date}`
+                : `Recorded for ${date} • ${session?.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked'}`}
             </Text>
 
-            <View style={styles.completedActionRow}>
-              <Button
-                disabled={actionLoading}
-                label="Clear Presence"
-                onPress={confirmClearSession}
-                size="sm"
-                style={styles.clearPresenceBtn}
-                variant="outline"
-              />
-            </View>
+            {sessionsForDate.length > 1 ? (
+              <View style={{ width: '100%', gap: spacing.xs, marginTop: spacing.xs }}>
+                {sessionsForDate.map((item) => (
+                  <View
+                    key={item.id}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingHorizontal: spacing.sm,
+                      paddingVertical: spacing.xs,
+                      borderRadius: radius.sm,
+                      backgroundColor: colors.surface,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                  >
+                    <Text style={[styles.completedDetails, { textAlign: 'left' }]}>
+                      {item.mode.toUpperCase()} • {item.loggingMode === 'manual' ? 'Manual' : 'Timer'} •{' '}
+                      {formatHoursTwoDecimals(getStoredSessionSeconds(item) / 3600)}
+                    </Text>
+                    <Pressable
+                      accessibilityLabel={`Remove ${item.mode} session`}
+                      hitSlop={8}
+                      onPress={() => confirmClearSession(item)}
+                      style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <TrackerIcon name="x" size="xs" color={colors.textMuted} />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.completedActionRow}>
+                <Button
+                  disabled={actionLoading}
+                  label="Clear Presence"
+                  onPress={() => confirmClearSession()}
+                  size="sm"
+                  style={styles.clearPresenceBtn}
+                  variant="outline"
+                />
+              </View>
+            )}
           </View>
         ) : (
           <View style={styles.idleDisplayBox}>

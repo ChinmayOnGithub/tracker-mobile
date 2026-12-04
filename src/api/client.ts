@@ -325,11 +325,12 @@ export const trackerApi = {
     )
   },
 
-  async getWorkSession(date?: string, startDate?: string, endDate?: string) {
+  async getWorkSession(date?: string, startDate?: string, endDate?: string, fresh?: boolean) {
     const params = new URLSearchParams()
     if (date) params.append('date', date)
     if (startDate) params.append('startDate', startDate)
     if (endDate) params.append('endDate', endDate)
+    if (fresh) params.append('_t', String(Date.now()))
     const q = params.toString() ? `?${params.toString()}` : ''
     return performFetch<WorkSessionResponse>(
       `/api/mobile/v1/work/session${q}`
