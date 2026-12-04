@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.chinmaypatil.tracker.R
@@ -26,9 +28,27 @@ class TodayWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateAppWidget(context, appWidgetManager, appWidgetId)
+    }
+
     companion object {
         private fun localTodayStr(): String {
             return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        }
+
+        private fun dpToPx(context: Context, dp: Int): Int {
+            return TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                dp.toFloat(),
+                context.resources.displayMetrics
+            ).toInt()
         }
 
         fun updateAppWidget(
@@ -37,8 +57,26 @@ class TodayWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val views = RemoteViews(context.packageName, R.layout.tracker_today_widget)
+            val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+            val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 200)
+            val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120)
 
-            // Read snapshot from SharedPreferences
+            val isCompactH = minHeightDp < 110
+            val isCompactW = minWidthDp < 175
+            val isTall = minHeightDp >= 165
+
+            val outerPad = dpToPx(context, if (isCompactH) 8 else if (isTall) 14 else 11)
+            val cardPad = dpToPx(context, if (isCompactH) 6 else 8)
+            views.setViewPadding(R.id.widget_container, outerPad, outerPad, outerPad, outerPad)
+            views.setViewPadding(R.id.widget_next_task_card, cardPad, cardPad, cardPad, cardPad)
+
+            views.setTextViewTextSize(R.id.widget_app_name, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 11f else 13f)
+            views.setTextViewTextSize(R.id.widget_progress_text, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 10f else 11f)
+            views.setTextViewTextSize(R.id.widget_next_task_title, TypedValue.COMPLEX_UNIT_SP, if (isCompactH) 12f else if (isTall) 14f else 13f)
+            views.setInt(R.id.widget_next_task_title, "setMaxLines", if (isTall) 2 else 1)
+            views.setViewVisibility(R.id.widget_up_next_label, if (isCompactH) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.widget_progress_bar, if (minHeightDp < 85) View.GONE else View.VISIBLE)
+
             val prefs = context.getSharedPreferences("TrackerWidgetStorage", Context.MODE_PRIVATE)
             val snapshotJsonStr = prefs.getString("tracker_widget_snapshot", null)
 
@@ -59,7 +97,10 @@ class TodayWidgetProvider : AppWidgetProvider() {
                         val total = today?.optInt("totalCount", 0) ?: 0
                         val percent = today?.optInt("progressPercent", 0) ?: 0
 
-                        views.setTextViewText(R.id.widget_progress_text, "$completed / $total Complete")
+                        views.setTextViewText(
+                            R.id.widget_progress_text,
+                            if (isCompactW) "$completed/$total" else "$completed / $total Complete"
+                        )
                         views.setProgressBar(R.id.widget_progress_bar, 100, percent, false)
 
                         val nextTask = today?.optJSONObject("nextTask")
@@ -67,7 +108,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
                             val title = nextTask.optString("title", "No upcoming task")
                             val time = nextTask.optString("time", "")
                             views.setTextViewText(R.id.widget_next_task_title, title)
-                            if (time.isNotEmpty() && time != "null") {
+                            if (time.isNotEmpty() && time != "null" && !isCompactH) {
                                 views.setViewVisibility(R.id.widget_next_task_time, View.VISIBLE)
                                 views.setTextViewText(R.id.widget_next_task_time, time)
                             } else {
@@ -81,14 +122,14 @@ class TodayWidgetProvider : AppWidgetProvider() {
                             views.setViewVisibility(R.id.widget_next_task_time, View.GONE)
                         }
                     }
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     views.setTextViewText(R.id.widget_progress_text, "Today Tasks")
                     views.setProgressBar(R.id.widget_progress_bar, 100, 0, false)
                     views.setTextViewText(R.id.widget_next_task_title, "Tap to open schedule")
                     views.setViewVisibility(R.id.widget_next_task_time, View.GONE)
                 }
             } else {
-                views.setTextViewText(R.id.widget_progress_text, "Sync to load tasks")
+                views.setTextViewText(R.id.widget_progress_text, if (isCompactW) "Sync" else "Sync to load tasks")
                 views.setProgressBar(R.id.widget_progress_bar, 100, 0, false)
                 views.setTextViewText(R.id.widget_next_task_title, "Open Tracker to sync today's tasks")
                 views.setViewVisibility(R.id.widget_next_task_time, View.GONE)

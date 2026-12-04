@@ -11,6 +11,7 @@ interface TrackerWidgetNativeModule {
   updateWidgetSnapshot?: (json: string) => Promise<boolean> | boolean
   getWidgetSnapshot?: () => Promise<string | null> | string | null
   reloadAllWidgets?: () => Promise<boolean> | boolean
+  setWidgetAuth?: (apiUrl: string, token: string | null) => Promise<boolean> | boolean
 }
 
 const { TrackerWidgetModule } = NativeModules as {
@@ -99,6 +100,21 @@ export class WidgetStorage {
         await TrackerWidgetModule.updateWidgetSnapshot('')
       } catch {
         // Safe boundary
+      }
+    }
+  }
+
+  /**
+   * Syncs the API base URL and bearer token into private Android widget storage
+   * (MODE_PRIVATE SharedPreferences, outside WidgetSnapshot) so home-screen widget
+   * controls can start/pause/resume/finish sessions directly in the background.
+   */
+  static async syncWidgetAuth(apiUrl: string, token: string | null): Promise<void> {
+    if (Platform.OS === 'android' && TrackerWidgetModule?.setWidgetAuth) {
+      try {
+        await TrackerWidgetModule.setWidgetAuth(apiUrl, token)
+      } catch {
+        // Safe boundary: widget auth sync must never crash host app
       }
     }
   }

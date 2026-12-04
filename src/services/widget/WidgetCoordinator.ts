@@ -103,6 +103,7 @@ export class WidgetCoordinator {
             : (primary?.durationMinutes || 0) * 60)
 
         workSession = {
+          sessionId: primary?.id ?? null,
           isActive: primary?.status === 'ACTIVE',
           status: primary?.status ?? 'IDLE',
           mode: primary?.mode ?? null,

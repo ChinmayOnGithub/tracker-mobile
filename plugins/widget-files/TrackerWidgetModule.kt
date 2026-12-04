@@ -46,4 +46,23 @@ class TrackerWidgetModule(private val reactContext: ReactApplicationContext) :
             promise.reject("WIDGET_ERROR", e.message, e)
         }
     }
+
+    @ReactMethod
+    fun setWidgetAuth(apiUrl: String?, token: String?, promise: Promise) {
+        try {
+            val prefs = reactContext.getSharedPreferences("TrackerWidgetAuth", Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            if (token.isNullOrEmpty() || apiUrl.isNullOrEmpty()) {
+                editor.remove("api_url")
+                editor.remove("auth_token")
+            } else {
+                editor.putString("api_url", apiUrl.trimEnd('/'))
+                editor.putString("auth_token", token)
+            }
+            editor.apply()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("WIDGET_AUTH_ERROR", e.message, e)
+        }
+    }
 }

@@ -102,6 +102,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         const widgetPrimary = res.activeSession ?? primary
         const widgetElapsed = widgetPrimary ? getStoredSessionSeconds(widgetPrimary) : primarySec
         void WidgetService.refreshWork({
+          sessionId: widgetPrimary?.id ?? null,
           isActive: widgetPrimary?.status === 'ACTIVE',
           status: widgetPrimary?.status ?? 'IDLE',
           mode: widgetPrimary?.mode ?? null,

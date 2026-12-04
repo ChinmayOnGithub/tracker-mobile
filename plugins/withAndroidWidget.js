@@ -51,15 +51,21 @@ function withAndroidWidget(config) {
         shortName: '.widget.WorkWidgetProvider',
         label: 'Work Hours',
         resource: '@xml/tracker_work_widget_info',
+        extraAction: 'com.chinmaypatil.tracker.widget.WORK_ACTION',
       },
     ]
 
     for (const rDef of receivers) {
+      const actions = [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }]
+      if (rDef.extraAction) {
+        actions.push({ $: { 'android:name': rDef.extraAction } })
+      }
       const existingReceiver = mainApplication.receiver.find(
         (r) => r.$['android:name'] === rDef.fqcn || r.$['android:name'] === rDef.shortName
       )
       if (existingReceiver) {
         existingReceiver.$['android:label'] = rDef.label
+        existingReceiver['intent-filter'] = [{ action: actions }]
       } else {
         mainApplication.receiver.push({
           $: {
@@ -67,15 +73,7 @@ function withAndroidWidget(config) {
             'android:exported': 'true',
             'android:label': rDef.label,
           },
-          'intent-filter': [
-            {
-              action: [
-                {
-                  $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' },
-                },
-              ],
-            },
-          ],
+          'intent-filter': [{ action: actions }],
           'meta-data': [
             {
               $: {

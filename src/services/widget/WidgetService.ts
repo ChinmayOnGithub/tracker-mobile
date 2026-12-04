@@ -66,6 +66,7 @@ export class WidgetService {
     // 2. Work session summary
     const workData: WidgetWorkData | null = workSession
       ? {
+          sessionId: workSession.sessionId ?? null,
           isActive: Boolean(workSession.isActive),
           status: workSession.status ?? (workSession.isActive ? 'ACTIVE' : 'IDLE'),
           mode: workSession.mode ?? null,
@@ -143,6 +144,7 @@ export class WidgetService {
         generatedAt: new Date().toISOString(),
         generatedAtEpochMs: Date.now(),
         work: {
+          sessionId: workSession.sessionId ?? null,
           isActive: Boolean(workSession.isActive),
           status: workSession.status ?? (workSession.isActive ? 'ACTIVE' : 'IDLE'),
           mode: workSession.mode ?? null,

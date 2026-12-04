@@ -11,8 +11,10 @@ import * as SecureStore from 'expo-secure-store'
 import { useSQLiteContext } from 'expo-sqlite'
 import { ApiError, clearToken, getToken, setToken, trackerApi } from '@/api/client'
 import type { MobileUser } from '@/api/types'
+import { config } from '@/config'
 import { clearUserLocalData } from '@/db'
 import { WidgetService } from '@/services/widget/WidgetService'
+import { WidgetStorage } from '@/services/widget/WidgetStorage'
 import { fastCache } from '@/utils/dataCache'
 import type { AuthContextValue } from './types'
 
@@ -66,12 +68,15 @@ export function AuthProvider({ children }: PropsWithChildren) {
         const [token, cachedUser] = await Promise.all([getToken(), getCachedUser()])
         if (!token) {
           await clearCachedUser()
+          void WidgetStorage.syncWidgetAuth(config.apiUrl, null)
           if (active) {
             setUser(null)
             setIsLoading(false)
           }
           return
         }
+
+        void WidgetStorage.syncWidgetAuth(config.apiUrl, token)
 
         if (cachedUser) {
           hasCachedUser = true
@@ -93,6 +98,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         if (isAuthFailure || !hasCachedUser) {
           await clearToken()
           await clearCachedUser()
+          void WidgetStorage.syncWidgetAuth(config.apiUrl, null)
           if (active) {
             setUser(null)
           }
@@ -107,6 +113,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     const unsubscribe = trackerApi.onSessionExpired(() => {
       void clearCachedUser()
+      void WidgetStorage.syncWidgetAuth(config.apiUrl, null)
       if (active) {
         setUser(null)
         setError('Your session has expired. Please sign in again.')
@@ -124,6 +131,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const result = await trackerApi.login(username.trim(), secret)
     await setToken(result.token)
     await setCachedUser(result.user)
+    void WidgetStorage.syncWidgetAuth(config.apiUrl, result.token)
     setUser(result.user)
   }, [])
 
@@ -132,6 +140,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const result = await trackerApi.register(username.trim(), secret)
     await setToken(result.token)
     await setCachedUser(result.user)
+    void WidgetStorage.syncWidgetAuth(config.apiUrl, result.token)
     setUser(result.user)
   }, [])
 
@@ -140,6 +149,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     await setToken(token)
     const me = await trackerApi.me()
     await setCachedUser(me)
+    void WidgetStorage.syncWidgetAuth(config.apiUrl, token)
     setUser(me)
   }, [])
 
@@ -152,6 +162,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
     await clearToken()
     await clearCachedUser()
+    void WidgetStorage.syncWidgetAuth(config.apiUrl, null)
     void WidgetService.clear()
     setUser(null)
     setError(null)
