@@ -9,16 +9,23 @@ function withAndroidWidget(config) {
   // 1. Add widget descriptions to strings.xml
   config = withStringsXml(config, (xmlConfig) => {
     const strings = xmlConfig.modResults.resources.string || []
-    if (!strings.some((s) => s.$.name === 'widget_today_description')) {
+    const todayDescription = strings.find((s) => s.$.name === 'widget_today_description')
+    if (todayDescription) {
+      todayDescription._ = "Today's task progress, completion count, and next task."
+    } else {
       strings.push({
         $: { name: 'widget_today_description' },
-        _: "Tracker today's task progress and next upcoming activity.",
+        _: "Today's task progress, completion count, and next task.",
       })
     }
-    if (!strings.some((s) => s.$.name === 'widget_work_description')) {
+
+    const workDescription = strings.find((s) => s.$.name === 'widget_work_description')
+    if (workDescription) {
+      workDescription._ = "Live work timer, today's hours, and total weekly hours against your target."
+    } else {
       strings.push({
         $: { name: 'widget_work_description' },
-        _: 'Live work timer, today's hours, and total weekly hours against your target.',
+        _: "Live work timer, today's hours, and total weekly hours against your target.",
       })
     }
     xmlConfig.modResults.resources.string = strings
@@ -48,10 +55,12 @@ function withAndroidWidget(config) {
     ]
 
     for (const rDef of receivers) {
-      const exists = mainApplication.receiver.some(
+      const existingReceiver = mainApplication.receiver.find(
         (r) => r.$['android:name'] === rDef.fqcn || r.$['android:name'] === rDef.shortName
       )
-      if (!exists) {
+      if (existingReceiver) {
+        existingReceiver.$['android:label'] = rDef.label
+      } else {
         mainApplication.receiver.push({
           $: {
             'android:name': rDef.shortName,
