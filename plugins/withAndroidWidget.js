@@ -18,7 +18,7 @@ function withAndroidWidget(config) {
     if (!strings.some((s) => s.$.name === 'widget_work_description')) {
       strings.push({
         $: { name: 'widget_work_description' },
-        _: 'Tracker live work timer, daily hours, and weekly office presence progress.',
+        _: 'Live work timer, today's hours, and total weekly hours against your target.',
       })
     }
     xmlConfig.modResults.resources.string = strings
@@ -36,13 +36,13 @@ function withAndroidWidget(config) {
       {
         fqcn: 'com.chinmaypatil.tracker.widget.TodayWidgetProvider',
         shortName: '.widget.TodayWidgetProvider',
-        label: 'Tracker Today',
+        label: 'Today Tasks',
         resource: '@xml/tracker_today_widget_info',
       },
       {
         fqcn: 'com.chinmaypatil.tracker.widget.WorkWidgetProvider',
         shortName: '.widget.WorkWidgetProvider',
-        label: 'Tracker Work',
+        label: 'Work Hours',
         resource: '@xml/tracker_work_widget_info',
       },
     ]
