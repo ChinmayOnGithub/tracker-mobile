@@ -62,7 +62,7 @@ class TodayWidgetProvider : AppWidgetProvider() {
                         views.setViewVisibility(R.id.widget_next_task_time, View.GONE)
                     }
                 } catch (e: Exception) {
-                    views.setTextViewText(R.id.widget_progress_text, "Tracker")
+                    views.setTextViewText(R.id.widget_progress_text, "Today Tasks")
                     views.setTextViewText(R.id.widget_next_task_title, "Tap to open schedule")
                 }
             } else {
@@ -70,8 +70,8 @@ class TodayWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_next_task_title, "Tap to view today's tasks")
             }
 
-            // Click action deep links to tracker://today
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker://today")).apply {
+            // Open the actual Today index route (the app has no /today route).
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker:///")).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val pendingIntent = PendingIntent.getActivity(
