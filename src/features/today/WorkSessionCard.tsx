@@ -71,8 +71,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   const applyResponse = useCallback(
     (res: WorkSessionResponse, targetDate: string) => {
-      const nowMs = res.serverNow ? new Date(res.serverNow).getTime() : Date.now()
-      setFetchedAtMs(Number.isFinite(nowMs) ? nowMs : Date.now())
+      // Record local monotonic receipt time so 1s display interpolation is immune to server/device clock skew
+      setFetchedAtMs(Date.now())
       setTickDeltaSec(0)
       setWeekData(res)
 
@@ -159,19 +159,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       return
     }
 
-    const baseSelectedSeconds = session
-      ? typeof session.durationSeconds === 'number' && session.durationSeconds > 0
-        ? session.durationSeconds
-        : (session.durationMinutes || 0) * 60
-      : 0
-    const selectedStartMs = session?.startedAt ? new Date(session.startedAt).getTime() : 0
+    const serverBaseElapsedSec = session ? getStoredSessionSeconds(session) : 0
 
     const updateTick = () => {
-      const now = Date.now()
-      setTickDeltaSec(Math.max(0, Math.floor((now - fetchedAtMs) / 1000)))
-      if (hasRunningSelectedSession && Number.isFinite(selectedStartMs)) {
-        const segSeconds = Math.max(0, Math.floor((now - selectedStartMs) / 1000))
-        setElapsedSeconds(baseSelectedSeconds + segSeconds)
+      const deltaSec = Math.max(0, Math.floor((Date.now() - fetchedAtMs) / 1000))
+      setTickDeltaSec(deltaSec)
+      if (hasRunningSelectedSession) {
+        setElapsedSeconds(serverBaseElapsedSec + deltaSec)
       }
     }
 
@@ -407,7 +401,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       </Card>
     )
   }
-  const weeklyGoal = weekData?.weeklyGoal ?? 27
+  const weeklyGoal = weekData?.weeklyGoal ?? 40
   const completedBarWidth = weeklyGoal > 0 ? Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100) : 0
   const isGoalMet = weeklyOfficeHours >= weeklyGoal
 

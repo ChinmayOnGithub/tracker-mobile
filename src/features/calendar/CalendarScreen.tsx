@@ -255,7 +255,7 @@ export function CalendarScreen() {
         const officeHours = workRes.weeklyOfficeHours ?? 0
         const wfhHours = workRes.weeklyWfhHours ?? 0
         const totalHours = workRes.weeklyTotalHours ?? officeHours + wfhHours
-        const weeklyGoal = workRes.weeklyGoal ?? 27
+        const weeklyGoal = workRes.weeklyGoal ?? 40
         const goalMet = officeHours >= weeklyGoal
         const remaining = Math.max(0, weeklyGoal - officeHours)
         const progressPercent = weeklyGoal > 0
