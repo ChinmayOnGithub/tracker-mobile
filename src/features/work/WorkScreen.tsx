@@ -12,6 +12,7 @@ import { Card } from '@/components/Card'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { LoadingState } from '@/components/LoadingState'
 import { trackerApi, type WorkSession } from '@/api/client'
+import { appEvents } from '@/utils/events'
 import {
   calculateSessionHours,
   formatHoursTwoDecimals,
@@ -97,6 +98,12 @@ export function WorkScreen() {
 
   useEffect(() => {
     void loadData()
+  }, [loadData])
+
+  useEffect(() => {
+    return appEvents.on('work_session:changed', () => {
+      void loadData()
+    })
   }, [loadData])
 
   // Navigation handlers

@@ -65,6 +65,7 @@ export function TodayScreen() {
   const [error, setError] = useState<string | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [actionModalTask, setActionModalTask] = useState<TaskOccurrence | null>(null)
+  const [tasksCollapsed, setTasksCollapsed] = useState(false)
 
   const inFlightMutationRef = useRef(new Set<string>())
 
@@ -782,7 +783,13 @@ export function TodayScreen() {
 
       {/* Primary Section: TASKS */}
       <View style={styles.taskSection}>
-        <View style={styles.sectionHeader}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={tasksCollapsed ? "Expand Today's Tasks" : "Collapse Today's Tasks"}
+          accessibilityState={{ expanded: !tasksCollapsed }}
+          onPress={() => setTasksCollapsed((prev) => !prev)}
+          style={[styles.sectionHeader, { minHeight: 48 }]}
+        >
           <View>
             <Text style={styles.sectionTitle}>Today&apos;s Tasks</Text>
             {totalCount > 0 ? (
@@ -791,54 +798,63 @@ export function TodayScreen() {
               </Text>
             ) : null}
           </View>
-        </View>
-
-        {/* Progress Bar */}
-        {totalCount > 0 ? (
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressBar,
-                { width: `${progressPercent}%` },
-              ]}
-            />
-          </View>
-        ) : null}
-
-        {/* Task List */}
-        {tasks.length === 0 ? (
-          <EmptyState
-            icon={<TrackerIcon name="activity" size="lg" color={colors.textMuted} />}
-            title="No tasks scheduled"
-            message="Nothing due for this date. Add activities or enjoy your free time."
+          <TrackerIcon
+            name={tasksCollapsed ? 'chevron-right' : 'chevron-down'}
+            size="sm"
+            color={colors.textMuted}
           />
-        ) : (
-          <View style={styles.taskList}>
-            {tasks.map((task) => (
-              <TodayTaskRow
-                key={task.id}
-                isToggling={togglingId === task.templateId}
-                onCycleStatus={handleCycleStatus}
-                onOpenActions={setActionModalTask}
-                task={task}
-              />
-            ))}
-          </View>
-        )}
+        </Pressable>
 
-        {/* Pinned Quick Task Add Bar */}
-        <QuickTaskAddBar
-          templates={templates}
-          onSelectTemplate={handleScheduleExistingActivity}
-          createTemplate={handleCreateQuickTask}
-          onTaskCreated={(newT) => {
-            setTemplates((prev) => {
-              const exists = prev.some((t) => t.id === newT.id)
-              return exists ? prev : [...prev, newT]
-            })
-          }}
-          selectedDate={selectedDate}
-        />
+        {!tasksCollapsed ? (
+          <>
+            {/* Progress Bar */}
+            {totalCount > 0 ? (
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressBar,
+                    { width: `${progressPercent}%` },
+                  ]}
+                />
+              </View>
+            ) : null}
+
+            {/* Task List */}
+            {tasks.length === 0 ? (
+              <EmptyState
+                icon={<TrackerIcon name="activity" size="lg" color={colors.textMuted} />}
+                title="No tasks scheduled"
+                message="Nothing due for this date. Add activities or enjoy your free time."
+              />
+            ) : (
+              <View style={styles.taskList}>
+                {tasks.map((task) => (
+                  <TodayTaskRow
+                    key={task.id}
+                    isToggling={togglingId === task.templateId}
+                    onCycleStatus={handleCycleStatus}
+                    onOpenActions={setActionModalTask}
+                    task={task}
+                  />
+                ))}
+              </View>
+            )}
+
+            {/* Pinned Quick Task Add Bar */}
+            <QuickTaskAddBar
+              templates={templates}
+              onSelectTemplate={handleScheduleExistingActivity}
+              createTemplate={handleCreateQuickTask}
+              onTaskCreated={(newT) => {
+                setTemplates((prev) => {
+                  const exists = prev.some((t) => t.id === newT.id)
+                  return exists ? prev : [...prev, newT]
+                })
+              }}
+              selectedDate={selectedDate}
+            />
+          </>
+        ) : null}
       </View>
 
       {/* Calendar Events for Today */}

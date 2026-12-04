@@ -7,12 +7,42 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react'
+import * as SecureStore from 'expo-secure-store'
 import { useSQLiteContext } from 'expo-sqlite'
-import { clearToken, getToken, setToken, trackerApi } from '@/api/client'
+import { ApiError, clearToken, getToken, setToken, trackerApi } from '@/api/client'
 import type { MobileUser } from '@/api/types'
 import { clearUserLocalData } from '@/db'
 import { fastCache } from '@/utils/dataCache'
 import type { AuthContextValue } from './types'
+
+const CACHED_USER_KEY = 'tracker_cached_user_v1'
+
+async function getCachedUser(): Promise<MobileUser | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(CACHED_USER_KEY)
+    return raw ? (JSON.parse(raw) as MobileUser) : null
+  } catch {
+    return null
+  }
+}
+
+async function setCachedUser(user: MobileUser): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(CACHED_USER_KEY, JSON.stringify(user), {
+      keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+    })
+  } catch {
+    // Ignore cache write failures
+  }
+}
+
+async function clearCachedUser(): Promise<void> {
+  try {
+    await SecureStore.deleteItemAsync(CACHED_USER_KEY)
+  } catch {
+    // Ignore cache delete failures
+  }
+}
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
@@ -30,9 +60,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
     let active = true
 
     async function restoreSession() {
+      let hasCachedUser = false
       try {
-        const token = await getToken()
+        const [token, cachedUser] = await Promise.all([getToken(), getCachedUser()])
         if (!token) {
+          await clearCachedUser()
           if (active) {
             setUser(null)
             setIsLoading(false)
@@ -40,15 +72,31 @@ export function AuthProvider({ children }: PropsWithChildren) {
           return
         }
 
+        if (cachedUser) {
+          hasCachedUser = true
+          if (active) {
+            setUser(cachedUser)
+            setIsLoading(false)
+          }
+        }
+
         const me = await trackerApi.me()
+        await setCachedUser(me)
         if (active) {
           setUser(me)
           setIsLoading(false)
         }
-      } catch {
-        await clearToken()
+      } catch (err) {
+        const isAuthFailure =
+          err instanceof ApiError && (err.status === 401 || err.status === 403)
+        if (isAuthFailure || !hasCachedUser) {
+          await clearToken()
+          await clearCachedUser()
+          if (active) {
+            setUser(null)
+          }
+        }
         if (active) {
-          setUser(null)
           setIsLoading(false)
         }
       }
@@ -57,6 +105,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     void restoreSession()
 
     const unsubscribe = trackerApi.onSessionExpired(() => {
+      void clearCachedUser()
       if (active) {
         setUser(null)
         setError('Your session has expired. Please sign in again.')
@@ -73,6 +122,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setError(null)
     const result = await trackerApi.login(username.trim(), secret)
     await setToken(result.token)
+    await setCachedUser(result.user)
     setUser(result.user)
   }, [])
 
@@ -80,6 +130,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setError(null)
     const result = await trackerApi.register(username.trim(), secret)
     await setToken(result.token)
+    await setCachedUser(result.user)
     setUser(result.user)
   }, [])
 
@@ -87,6 +138,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setError(null)
     await setToken(token)
     const me = await trackerApi.me()
+    await setCachedUser(me)
     setUser(me)
   }, [])
 
@@ -98,6 +150,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // Ignore if DB cannot be wiped or not accessible
     }
     await clearToken()
+    await clearCachedUser()
     setUser(null)
     setError(null)
   }, [db])

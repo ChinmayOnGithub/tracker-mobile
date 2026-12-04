@@ -55,7 +55,6 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const current =
         (res.activeSession?.date === date ? res.activeSession : null) ||
         res.sessionForDate ||
-        res.activeSession ||
         null
       setSession(current)
     } catch {
@@ -72,6 +71,12 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   // Timer interval for active session
   useEffect(() => {
     if (!session || session.status !== 'ACTIVE' || !session.startedAt) {
+      const staticSeconds = session
+        ? session.durationSeconds && session.durationSeconds > 0
+          ? session.durationSeconds
+          : (session.durationMinutes || 0) * 60
+        : 0
+      setElapsedSeconds(staticSeconds)
       return
     }
 
