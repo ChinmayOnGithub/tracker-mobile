@@ -42,6 +42,7 @@ import { TODAY_WIDGETS } from './todayWidgetRegistry'
 import { MobileCompletionService } from '@/domain/completion'
 import { appEvents } from '@/utils/events'
 import { fastCache } from '@/utils/dataCache'
+import { WidgetService } from '@/services/widget/WidgetService'
 
 function generateLocalUuid(): string {
   // Simple RFC4122 v4 UUID generator for local optimistic IDs
@@ -91,6 +92,14 @@ export function TodayScreen() {
         setTemplates(cachedT)
         setLogs(cachedL)
         setCalendarEvents(cachedE)
+        if (selectedDate === todayYmd()) {
+          void WidgetService.refreshToday({
+            templates: cachedT,
+            logs: cachedL,
+            dateStr: selectedDate,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          })
+        }
         // If local data exists or SQLite query finished, unblock screen immediately
         setLoading(false)
       } catch {
@@ -155,6 +164,14 @@ export function TodayScreen() {
         setTemplates(freshT)
         setLogs(freshL)
         setCalendarEvents(freshE)
+        if (selectedDate === todayYmd()) {
+          void WidgetService.refreshToday({
+            templates: freshT,
+            logs: freshL,
+            dateStr: selectedDate,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          })
+        }
       } catch (err) {
         // If network failed and we had no cache loaded yet, surface error
         if (templates.length === 0 && logs.length === 0) {
