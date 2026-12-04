@@ -7,12 +7,18 @@ import { TrackerIcon } from '@/components/TrackerIcon'
 import { DateProvider } from '@/context/DateContext'
 import { colors } from '@/theme/tokens'
 import { prefetchAppData } from '@/utils/prefetch'
+import { WidgetCoordinator } from '@/services/widget/WidgetCoordinator'
 
 export default function TabsLayout() {
   const db = useSQLiteContext()
 
   useEffect(() => {
     void prefetchAppData(db)
+  }, [db])
+
+  useEffect(() => {
+    const coordinator = WidgetCoordinator.init(db)
+    return () => coordinator.destroy()
   }, [db])
 
   return (
