@@ -104,21 +104,6 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/work_widget_action_button"
-        android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/tracker_widget_card_bg"
-        android:backgroundTint="#10b981"
-        android:gravity="center"
-        android:text="START WORK"
-        android:textColor="#07140f"
-        android:textSize="12sp"
-        android:textStyle="bold"
-        android:clickable="true"
-        android:focusable="true" />
-
     <ProgressBar
         android:id="@+id/work_widget_progress_bar"
         style="?android:attr/progressBarStyleHorizontal"
@@ -129,4 +114,20 @@
         android:progress="0"
         android:progressTint="#10b981"
         android:progressBackgroundTint="#222730" />
+
+    <TextView
+        android:id="@+id/work_widget_action_button"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/tracker_widget_card_bg"
+        android:backgroundTint="#10b981"
+        android:contentDescription="Start, resume, or stop the work timer"
+        android:gravity="center"
+        android:text="START WORK"
+        android:textColor="#07140f"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:clickable="true"
+        android:focusable="true" />
 </LinearLayout>
