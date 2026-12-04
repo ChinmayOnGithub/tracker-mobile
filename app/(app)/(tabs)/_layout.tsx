@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { View } from 'react-native'
+import { AppState, View } from 'react-native'
 import { Tabs } from 'expo-router'
 import { useSQLiteContext } from 'expo-sqlite'
 import { AnimatedTopDateBar } from '@/components/AnimatedTopDateBar'
@@ -18,7 +18,13 @@ export default function TabsLayout() {
 
   useEffect(() => {
     const coordinator = WidgetCoordinator.init(db)
-    return () => coordinator.destroy()
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void coordinator.triggerUpdate()
+    })
+    return () => {
+      subscription.remove()
+      coordinator.destroy()
+    }
   }, [db])
 
   return (
