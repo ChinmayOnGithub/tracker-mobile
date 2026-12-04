@@ -16,6 +16,7 @@ export type TodayWidgetId =
 export interface TodayWidgetContext {
   date: string
   onChanged: () => void
+  onSelectDate?: (date: string) => void
 }
 
 export interface TodayWidgetDefinition {
@@ -34,7 +35,7 @@ export const TODAY_WIDGETS: readonly TodayWidgetDefinition[] = [
   {
     id: 'work-session',
     title: 'Work session',
-    render: ({ date }) => <WorkSessionCard date={date} />,
+    render: ({ date, onSelectDate }) => <WorkSessionCard date={date} onSelectDate={onSelectDate} />,
   },
   {
     id: 'leave',

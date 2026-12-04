@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ActivityIndicator,
   Alert,
   AppState,
   Pressable,
@@ -22,8 +23,14 @@ import {
   isWeekend,
 } from '@/domain/work'
 import { colors, radius, spacing, typography } from '@/theme/tokens'
-import { todayYmd } from '@/utils/date'
+import { fastCache } from '@/utils/dataCache'
+import { addDays, todayYmd } from '@/utils/date'
 import { appEvents } from '@/utils/events'
+import {
+  invalidateWorkSessionCache,
+  seedWorkSessionCache,
+  workSessionCacheKey,
+} from '@/utils/workSessionCache'
 
 interface WorkSessionCardProps {
   date: string
@@ -50,6 +57,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [fetchedAtMs, setFetchedAtMs] = useState<number>(() => Date.now())
   const [tickDeltaSec, setTickDeltaSec] = useState<number>(0)
   const [loading, setLoading] = useState(true)
+  const [isDateLoading, setIsDateLoading] = useState(false)
   const [actionLoading, setActionLoading] = useState(false)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -61,45 +69,74 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [inTime, setInTime] = useState<string>('')
   const [manualHours, setManualHours] = useState<string>('8.00')
 
-  // Load session and week data; fresh=true bypasses GET deduplication after mutations
+  const applyResponse = useCallback(
+    (res: WorkSessionResponse, targetDate: string) => {
+      const nowMs = res.serverNow ? new Date(res.serverNow).getTime() : Date.now()
+      setFetchedAtMs(Number.isFinite(nowMs) ? nowMs : Date.now())
+      setTickDeltaSec(0)
+      setWeekData(res)
+
+      const dateSessions =
+        res.sessionsForDate ?? (res.sessionForDate ? [res.sessionForDate] : [])
+      setSessionsForDate(dateSessions)
+
+      const activeOnDate =
+        res.activeSession?.date === targetDate ? res.activeSession : null
+      const primary =
+        activeOnDate ||
+        dateSessions.find((s) => s.status === 'ACTIVE') ||
+        dateSessions.find((s) => s.status === 'PAUSED') ||
+        dateSessions[dateSessions.length - 1] ||
+        null
+      setSession(primary)
+    },
+    []
+  )
+
+  // Load session and week data; uses fastCache immediately when switching dates to prevent 00:00:00 flash
   const loadData = useCallback(
     async (fresh = false) => {
       const seq = ++requestSeqRef.current
+      let hasCached = false
       if (!fresh) {
-        setSession(null)
-        setSessionsForDate([])
+        setError(null)
+        const cached = fastCache.get<WorkSessionResponse>(workSessionCacheKey(date))
+        if (cached) {
+          hasCached = true
+          applyResponse(cached, date)
+          setLoading(false)
+          setIsDateLoading(false)
+        } else {
+          setIsDateLoading(true)
+        }
       }
       try {
         const res = await trackerApi.getWorkSession(date, undefined, undefined, fresh)
         if (seq !== requestSeqRef.current) return
 
-        const nowMs = res.serverNow ? new Date(res.serverNow).getTime() : Date.now()
-        setFetchedAtMs(Number.isFinite(nowMs) ? nowMs : Date.now())
-        setTickDeltaSec(0)
-        setWeekData(res)
+        seedWorkSessionCache(res, date)
+        applyResponse(res, date)
 
-        const dateSessions =
-          res.sessionsForDate ?? (res.sessionForDate ? [res.sessionForDate] : [])
-        setSessionsForDate(dateSessions)
-
-        const activeOnDate =
-          res.activeSession?.date === date ? res.activeSession : null
-        const primary =
-          activeOnDate ||
-          dateSessions.find((s) => s.status === 'ACTIVE') ||
-          dateSessions.find((s) => s.status === 'PAUSED') ||
-          dateSessions[dateSessions.length - 1] ||
-          null
-        setSession(primary)
+        // Opportunistically prefetch the previous week so stepping backward feels instant
+        const prevWeekDate = addDays(res.weekDates?.[0] ?? date, -1)
+        if (!fastCache.get<WorkSessionResponse>(workSessionCacheKey(prevWeekDate))) {
+          void trackerApi
+            .getWorkSession(prevWeekDate)
+            .then((prevRes) => seedWorkSessionCache(prevRes, prevWeekDate))
+            .catch(() => {})
+        }
       } catch {
-        // Ignore network errors on background load
+        if (!hasCached && seq === requestSeqRef.current) {
+          setError('Unable to load work sessions right now.')
+        }
       } finally {
         if (seq === requestSeqRef.current) {
           setLoading(false)
+          setIsDateLoading(false)
         }
       }
     },
-    [date]
+    [date, applyResponse]
   )
 
   useEffect(() => {
@@ -181,6 +218,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       )
       setSession(res.session)
       setInTime('')
+      invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
@@ -204,6 +242,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const durationMinutes = Math.round(hours * 60)
       const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes)
       setSession(res.session)
+      invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
@@ -221,6 +260,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     try {
       const res = await trackerApi.pauseWorkSession(session.id)
       setSession(res.session)
+      invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
@@ -238,6 +278,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     try {
       const res = await trackerApi.resumeWorkSession(session.id)
       setSession(res.session)
+      invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
@@ -255,6 +296,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     try {
       const res = await trackerApi.finishWorkSession(session.id)
       setSession(res.session)
+      invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
@@ -276,6 +318,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         setSession(null)
         setElapsedSeconds(0)
       }
+      invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
@@ -289,12 +332,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const confirmClearSession = (targetSession?: WorkSession) => {
     const target = targetSession ?? session
     if (!target) return
+    const hoursStr = formatHoursTwoDecimals(getStoredSessionSeconds(target) / 3600)
     Alert.alert(
-      'Clear Work Session',
-      `Are you sure you want to clear this ${target.mode.toUpperCase()} work session for ${date}?`,
+      'Permanently Clear Work Session?',
+      `This will permanently delete this ${target.mode.toUpperCase()} work session (${hoursStr}) for ${date} and remove it from your calendar and weekly totals. This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Clear', style: 'destructive', onPress: () => void handleClearSession(target.id) },
+        { text: 'Delete Permanently', style: 'destructive', onPress: () => void handleClearSession(target.id) },
       ]
     )
   }
@@ -340,8 +384,28 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     }
   }, [weekData?.weeklyOfficeHours, weekData?.weeklyTotalHours, weekData?.activeSession, weekDays, tickDeltaSec])
 
+  const otherDateActiveSession =
+    weekData?.activeSession &&
+    weekData.activeSession.date !== date &&
+    (weekData.activeSession.status === 'ACTIVE' || weekData.activeSession.status === 'PAUSED')
+      ? weekData.activeSession
+      : null
+
   if (loading) {
-    return null
+    return (
+      <Card style={styles.card}>
+        <View style={styles.headerRow}>
+          <View style={styles.titleGroup}>
+            <TrackerIcon name="briefcase" size="sm" color={colors.primary} />
+            <Text style={styles.title}>Work Hours Tracker</Text>
+          </View>
+        </View>
+        <View style={styles.loaderBox}>
+          <ActivityIndicator size="small" color={colors.primary} />
+          <Text style={styles.loaderText}>Loading work sessions...</Text>
+        </View>
+      </Card>
+    )
   }
   const weeklyGoal = weekData?.weeklyGoal ?? 27
   const completedBarWidth = weeklyGoal > 0 ? Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100) : 0
@@ -486,11 +550,60 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         </View>
       </View>
 
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {otherDateActiveSession ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Jump to open work session on ${otherDateActiveSession.date}`}
+          onPress={() => onSelectDate?.(otherDateActiveSession.date)}
+          style={styles.activeElsewhereBanner}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.activeElsewhereText}>
+              A {otherDateActiveSession.mode.toUpperCase()} session is still{' '}
+              {otherDateActiveSession.status.toLowerCase()} on {otherDateActiveSession.date}.
+            </Text>
+            <Text style={styles.activeElsewhereLinkText}>
+              Tap here to go to {otherDateActiveSession.date} and finish it →
+            </Text>
+          </View>
+          <TrackerIcon name="arrow-right" size="xs" color={colors.warning} />
+        </Pressable>
+      ) : null}
+
+      {error ? (
+        <View style={{ gap: spacing.xs }}>
+          <Text style={styles.errorText}>{error}</Text>
+          {(() => {
+            const matched = error.match(/\b(\d{4}-\d{2}-\d{2})\b/)
+            const jumpDate = matched?.[1] ?? otherDateActiveSession?.date
+            if (!jumpDate || jumpDate === date) return null
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Go to ${jumpDate}`}
+                onPress={() => {
+                  setError(null)
+                  onSelectDate?.(jumpDate)
+                }}
+                style={styles.activeElsewhereLinkBtn}
+              >
+                <Text style={styles.activeElsewhereLinkText}>
+                  Jump to {jumpDate} to finish or turn it off →
+                </Text>
+              </Pressable>
+            )
+          })()}
+        </View>
+      ) : null}
 
       {/* Main Timer / Current Day Summary Display */}
       <View style={styles.timerDisplayContainer}>
-        {isRunning ? (
+        {isDateLoading ? (
+          <View style={styles.loaderBox}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={styles.loaderText}>Loading work session for {date}...</Text>
+          </View>
+        ) : isRunning ? (
           <View style={styles.activeDisplayBox}>
             <View style={styles.activeHeaderRow}>
               <View style={styles.livePulseDot} />
@@ -1324,5 +1437,48 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: colors.primary,
+  },
+  loaderBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
+    backgroundColor: colors.surfaceRaised,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderMuted,
+  },
+  loaderText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  activeElsewhereBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.sm + 2,
+    borderRadius: radius.md,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+    minHeight: 48,
+  },
+  activeElsewhereText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  activeElsewhereLinkBtn: {
+    paddingVertical: spacing.xs,
+    minHeight: 36,
+    justifyContent: 'center',
+  },
+  activeElsewhereLinkText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.warning,
+    textDecorationLine: 'underline',
   },
 })

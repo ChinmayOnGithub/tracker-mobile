@@ -2,8 +2,9 @@ import type { SQLiteDatabase } from 'expo-sqlite'
 import { trackerApi } from '@/api/client'
 import { TemplateRepository, LogRepository } from '@/db/repository'
 import { fastCache } from './dataCache'
-import { todayYmd } from './date'
+import { addDays, todayYmd } from './date'
 import { indexNotes } from './searchIndex'
+import { seedWorkSessionCache, workSessionCacheKey } from './workSessionCache'
 
 let isPrefetching = false
 
@@ -50,10 +51,24 @@ async function prefetchCalendar(month: string): Promise<void> {
   }
 }
 
-async function prefetchSecondary(db: SQLiteDatabase, year: number): Promise<void> {
+async function prefetchWorkWeek(date: string): Promise<void> {
+  const key = workSessionCacheKey(date)
+  if (fastCache.isFresh(key, CACHE_TTL_MS)) return
+  try {
+    const res = await trackerApi.getWorkSession(date)
+    seedWorkSessionCache(res, date)
+  } catch {
+    // Prefetch is opportunistic.
+  }
+}
+
+async function prefetchSecondary(db: SQLiteDatabase, year: number, today: string): Promise<void> {
   await later(LOW_PRIORITY_DELAY_MS)
 
+  const lastWeekDate = addDays(today, -7)
+
   await Promise.allSettled([
+    prefetchWorkWeek(lastWeekDate),
     (async () => {
       if (fastCache.isFresh('notes', CACHE_TTL_MS)) return
       try {
@@ -111,9 +126,10 @@ export async function prefetchAppData(db: SQLiteDatabase): Promise<void> {
       prefetchTemplates(templateRepo),
       prefetchLogs(logRepo, today),
       prefetchCalendar(monthStr),
+      prefetchWorkWeek(today),
     ])
 
-    await prefetchSecondary(db, currentYear)
+    await prefetchSecondary(db, currentYear, today)
   } finally {
     // Keep the guard held until every scheduled request finishes so a second
     // mount cannot create another overlapping prefetch burst.

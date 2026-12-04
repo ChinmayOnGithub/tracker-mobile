@@ -864,7 +864,7 @@ export function TodayScreen() {
       <View style={styles.widgetsSection}>
         {TODAY_WIDGETS.map((widget) => (
           <View key={widget.id} accessible accessibilityLabel={widget.title}>
-            {widget.render({ date: selectedDate, onChanged: () => void load() })}
+            {widget.render({ date: selectedDate, onChanged: () => void load(), onSelectDate: setSelectedDate })}
           </View>
         ))}
       </View>
