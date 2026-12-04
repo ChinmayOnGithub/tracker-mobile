@@ -76,7 +76,8 @@ export function createWidgetDeepLink(
   const scheme = 'tracker://'
   switch (destination) {
     case 'today':
-      return params?.id ? `${scheme}today/task/${encodeURIComponent(params.id)}` : `${scheme}today`
+      // Today is the root index route in the Expo Router tab group.
+      return `${scheme}/`
     case 'work':
       return `${scheme}work`
     case 'calendar':
