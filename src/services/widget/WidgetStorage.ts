@@ -9,6 +9,7 @@ import {
 // Native module interface if compiled with Android native bridge
 interface TrackerWidgetNativeModule {
   updateWidgetSnapshot?: (json: string) => Promise<boolean> | boolean
+  getWidgetSnapshot?: () => Promise<string | null> | string | null
   reloadAllWidgets?: () => Promise<boolean> | boolean
 }
 
@@ -74,12 +75,20 @@ export class WidgetStorage {
    */
   static async getSnapshot(): Promise<WidgetSnapshot> {
     try {
-      if (inMemorySnapshot) {
-        return inMemorySnapshot
+      // Android SharedPreferences survives process death. Always prefer this
+      // persisted copy so partial refreshes cannot erase another widget's data.
+      if (Platform.OS === 'android' && TrackerWidgetModule?.getWidgetSnapshot) {
+        const persisted = await TrackerWidgetModule.getWidgetSnapshot()
+        if (persisted) {
+          const parsed = JSON.parse(persisted) as WidgetSnapshot
+          inMemorySnapshot = sanitizeWidgetSnapshot(parsed)
+          return inMemorySnapshot
+        }
       }
+      if (inMemorySnapshot) return inMemorySnapshot
       return createEmptyWidgetSnapshot()
     } catch {
-      return createEmptyWidgetSnapshot()
+      return inMemorySnapshot ?? createEmptyWidgetSnapshot()
     }
   }
 
