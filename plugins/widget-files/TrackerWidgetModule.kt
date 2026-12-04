@@ -27,6 +27,16 @@ class TrackerWidgetModule(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun getWidgetSnapshot(promise: Promise) {
+        try {
+            val prefs = reactContext.getSharedPreferences("TrackerWidgetStorage", Context.MODE_PRIVATE)
+            promise.resolve(prefs.getString("tracker_widget_snapshot", null))
+        } catch (e: Exception) {
+            promise.reject("WIDGET_READ_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
     fun reloadAllWidgets(promise: Promise) {
         try {
             TodayWidgetProvider.notifyAllWidgets(reactContext)
