@@ -99,11 +99,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           0
         )
         const primarySec = primary ? getStoredSessionSeconds(primary) : 0
+        const widgetPrimary = res.activeSession ?? primary
+        const widgetElapsed = widgetPrimary ? getStoredSessionSeconds(widgetPrimary) : primarySec
         void WidgetService.refreshWork({
-          isActive: primary?.status === 'ACTIVE',
-          status: primary?.status ?? 'IDLE',
-          mode: primary?.mode ?? null,
-          elapsedSeconds: primarySec,
+          isActive: widgetPrimary?.status === 'ACTIVE',
+          status: widgetPrimary?.status ?? 'IDLE',
+          mode: widgetPrimary?.mode ?? null,
+          elapsedSeconds: widgetElapsed,
           dailyTotalHours: parseFloat((totalDaySec / 3600).toFixed(2)),
           weeklyOfficeHours: res.weeklyOfficeHours ?? 0,
           weeklyTotalHours: res.weeklyTotalHours ?? 0,
