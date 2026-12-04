@@ -49,6 +49,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   // Load session and week data
   const loadData = useCallback(async () => {
+    setSession(null)
     try {
       const res = await trackerApi.getWorkSession(date)
       setWeekData(res)
@@ -70,7 +71,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   // Timer interval for active session
   useEffect(() => {
-    if (!session || session.status !== 'ACTIVE' || !session.startedAt) {
+    if (!session || session.date !== date || session.status !== 'ACTIVE' || !session.startedAt) {
       const staticSeconds = session
         ? session.durationSeconds && session.durationSeconds > 0
           ? session.durationSeconds
@@ -311,17 +312,34 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   const trackedHours = displaySeconds / 3600
 
-  // Calculate live office and total hours dynamically while running
-  const baseSessionSeconds =
-    session?.durationSeconds && session.durationSeconds > 0
-      ? session.durationSeconds
-      : (session?.durationMinutes || 0) * 60
-  const liveSegmentSeconds = isRunning ? Math.max(0, displaySeconds - baseSessionSeconds) : 0
-  const liveOfficeHours = (isRunning && session?.mode === 'office') ? liveSegmentSeconds / 3600 : 0
-  const liveTotalHours = isRunning ? liveSegmentSeconds / 3600 : 0
-
-  const weeklyOfficeHours = (weekData?.weeklyOfficeHours || 0) + liveOfficeHours
-  const weeklyTotalHours = (weekData?.weeklyTotalHours || 0) + liveTotalHours
+  // Calculate live office and total hours from weekSessions without double-counting
+  const { weeklyOfficeHours, weeklyTotalHours } = useMemo(() => {
+    const sessions = weekData?.weekSessions ?? []
+    if (sessions.length === 0) {
+      return {
+        weeklyOfficeHours: weekData?.weeklyOfficeHours || 0,
+        weeklyTotalHours: weekData?.weeklyTotalHours || 0,
+      }
+    }
+    let officeSec = 0
+    let totalSec = 0
+    for (const ws of sessions) {
+      const sec =
+        isRunning && session && ws.id === session.id
+          ? elapsedSeconds
+          : ws.durationSeconds && ws.durationSeconds > 0
+            ? ws.durationSeconds
+            : (ws.durationMinutes || 0) * 60
+      totalSec += sec
+      if (ws.mode === 'office') {
+        officeSec += sec
+      }
+    }
+    return {
+      weeklyOfficeHours: officeSec / 3600,
+      weeklyTotalHours: totalSec / 3600,
+    }
+  }, [weekData, isRunning, session, elapsedSeconds])
   const weeklyGoal = weekData?.weeklyGoal || 40.0
   const completedBarWidth = Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100)
   const isGoalMet = weeklyOfficeHours >= weeklyGoal
