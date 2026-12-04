@@ -134,7 +134,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   const handleLogManual = async () => {
     const hours = parseFloat(manualHours)
-    if (isNaN(hours) || hours <= 0 || hours > 24) {
+    if (!Number.isFinite(hours) || hours < 0.25 || hours > 24) {
       setError('Please enter a valid duration between 0.25 and 24 hours')
       return
     }
@@ -296,10 +296,6 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     )
   }
 
-  if (loading) {
-    return null
-  }
-
   const isRunning = session?.status === 'ACTIVE'
   const isPaused = session?.status === 'PAUSED'
   const isCompleted = session?.status === 'COMPLETED'
@@ -340,6 +336,10 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       weeklyTotalHours: totalSec / 3600,
     }
   }, [weekData, isRunning, session, elapsedSeconds])
+
+  if (loading) {
+    return null
+  }
   const weeklyGoal = weekData?.weeklyGoal || 40.0
   const completedBarWidth = Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100)
   const isGoalMet = weeklyOfficeHours >= weeklyGoal

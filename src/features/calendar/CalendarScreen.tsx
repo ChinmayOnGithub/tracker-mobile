@@ -244,25 +244,9 @@ export function CalendarScreen() {
         const endLabel = weekDates[6] ? formatRangeDate(weekDates[6]) : ''
         const rangeLabel = startLabel && endLabel ? `${startLabel} – ${endLabel}` : 'This Week'
 
-        let officeSec = (workRes.weeklyOfficeHours || 0) * 3600
-        let wfhSec = (workRes.weeklyWfhHours || 0) * 3600
-
-        // If today has an active session and today is in the active week, include live segment
-        if (workRes.activeSession && workRes.activeSession.status === 'ACTIVE' && workRes.activeSession.startedAt) {
-          const isTodayInWeek = weekDates.includes(workRes.activeSession.date)
-          if (isTodayInWeek) {
-            const seg = Math.max(0, Math.floor((Date.now() - new Date(workRes.activeSession.startedAt).getTime()) / 1000))
-            if (workRes.activeSession.mode === 'office') {
-              officeSec += seg
-            } else {
-              wfhSec += seg
-            }
-          }
-        }
-
-        const officeHours = parseFloat((officeSec / 3600).toFixed(2))
-        const wfhHours = parseFloat((wfhSec / 3600).toFixed(2))
-        const totalHours = parseFloat(((officeSec + wfhSec) / 3600).toFixed(2))
+        const officeHours = workRes.weeklyOfficeHours ?? 0
+        const wfhHours = workRes.weeklyWfhHours ?? 0
+        const totalHours = workRes.weeklyTotalHours ?? officeHours + wfhHours
         const weeklyGoal = workRes.weeklyGoal || 40.0
         const goalMet = officeHours >= weeklyGoal
         const remaining = Math.max(0, weeklyGoal - officeHours)
