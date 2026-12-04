@@ -217,8 +217,9 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         val primaryStatus = primary?.optString("status", "IDLE") ?: "IDLE"
                         val primaryElapsed = primary?.optLong("elapsedSeconds", primary.optLong("durationSeconds", 0L)) ?: 0L
 
+                        val sid = primary?.optString("id", "") ?: ""
                         val workJson = JSONObject().apply {
-                            put("sessionId", primary?.optString("id", JSONObject.NULL) ?: JSONObject.NULL)
+                            put("sessionId", if (sid.isNotEmpty()) sid else JSONObject.NULL)
                             put("isActive", primaryStatus == "ACTIVE")
                             put("status", primaryStatus)
                             put("mode", primary?.optString("mode", "") ?: "")
