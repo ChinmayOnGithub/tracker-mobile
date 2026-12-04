@@ -66,8 +66,8 @@ class TodayWidgetProvider : AppWidgetProvider() {
                     views.setTextViewText(R.id.widget_next_task_title, "Tap to open schedule")
                 }
             } else {
-                views.setTextViewText(R.id.widget_progress_text, "Tracker")
-                views.setTextViewText(R.id.widget_next_task_title, "Tap to view today's tasks")
+                views.setTextViewText(R.id.widget_progress_text, "Sync to load tasks")
+                views.setTextViewText(R.id.widget_next_task_title, "Open Tracker to sync today's tasks")
             }
 
             // Open the actual Today index route (the app has no /today route).
