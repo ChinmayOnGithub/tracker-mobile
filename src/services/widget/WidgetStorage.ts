@@ -54,9 +54,6 @@ export class WidgetStorage {
       if (Platform.OS === 'android' && TrackerWidgetModule?.updateWidgetSnapshot) {
         try {
           await TrackerWidgetModule.updateWidgetSnapshot(JSON.stringify(inMemorySnapshot))
-          if (TrackerWidgetModule.reloadAllWidgets) {
-            await TrackerWidgetModule.reloadAllWidgets()
-          }
         } catch (nativeErr) {
           // Failure in native widget update must never crash host app
           console.warn('[WidgetStorage] Native Android widget update failed:', nativeErr)
