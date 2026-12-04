@@ -49,7 +49,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         val elapsedSeconds = work.optLong("elapsedSeconds", 0L).coerceAtLeast(0L)
                         val dailyTotalHours = work.optDouble("dailyTotalHours", elapsedSeconds / 3600.0)
                         val weeklyTotalHours = work.optDouble("weeklyTotalHours", 0.0)
-                        val weeklyGoal = work.optDouble("weeklyGoal", 40.0)
+                        val weeklyGoal = work.optDouble("weeklyGoal", 0.0)
 
                         val badgeText = when {
                             status == "ACTIVE" && mode.isNotEmpty() -> "LIVE • $mode"
@@ -102,7 +102,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         }
                         views.setTextViewText(
                             R.id.work_widget_weekly_text,
-                            String.format(Locale.US, "%.2fh / %.2fh", weeklyTotalHours, weeklyGoal)
+                            if (weeklyGoal > 0.0) String.format(Locale.US, "%.2fh / %.2fh", weeklyTotalHours, weeklyGoal) else String.format(Locale.US, "%.2fh / —", weeklyTotalHours)
                         )
                         views.setProgressBar(R.id.work_widget_progress_bar, 100, progressPercent, false)
                     }
