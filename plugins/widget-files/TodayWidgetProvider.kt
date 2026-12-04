@@ -58,7 +58,10 @@ class TodayWidgetProvider : AppWidgetProvider() {
                             views.setViewVisibility(R.id.widget_next_task_time, View.GONE)
                         }
                     } else {
-                        views.setTextViewText(R.id.widget_next_task_title, "All tasks completed!")
+                        views.setTextViewText(
+                            R.id.widget_next_task_title,
+                            if (total == 0) "No tasks scheduled today" else "All tasks completed!"
+                        )
                         views.setViewVisibility(R.id.widget_next_task_time, View.GONE)
                     }
                 } catch (e: Exception) {
