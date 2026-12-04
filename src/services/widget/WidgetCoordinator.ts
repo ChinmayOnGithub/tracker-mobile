@@ -78,10 +78,10 @@ export class WidgetCoordinator {
       if (workSummary) {
         const dateSessions =
           workSummary.sessionsForDate ?? (workSummary.sessionForDate ? [workSummary.sessionForDate] : [])
-        const activeOnDate =
-          workSummary.activeSession?.date === dateStr ? workSummary.activeSession : null
+        // The widget must reflect a running session even when it belongs
+        // to another date; the server allows only one open session globally.
         const primary =
-          activeOnDate ||
+          workSummary.activeSession ||
           dateSessions.find((s) => s.status === 'ACTIVE') ||
           dateSessions.find((s) => s.status === 'PAUSED') ||
           dateSessions[dateSessions.length - 1] ||
