@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Card } from '@/components/Card'
 import { Button } from '@/components/Button'
 import { TrackerIcon } from '@/components/TrackerIcon'
@@ -50,7 +50,9 @@ function getStoredSessionSeconds(s: WorkSession): number {
 
 export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const router = useRouter()
+  const { widgetAction, widgetRequest } = useLocalSearchParams<{ widgetAction?: string; widgetRequest?: string }>()
   const today = todayYmd()
+  const processedWidgetActionRef = useRef<string | null>(null)
 
   const [session, setSession] = useState<WorkSession | null>(null)
   const [sessionsForDate, setSessionsForDate] = useState<WorkSession[]>([])
@@ -320,6 +322,58 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       setActionLoading(false)
     }
   }
+
+  // Widget controls open the authenticated app and reuse the same server API
+  // handlers as the in-app timer. The request token prevents duplicate execution
+  // when React renders again while the deep link remains in the route state.
+  useEffect(() => {
+    const action = typeof widgetAction === 'string' ? widgetAction : ''
+    const request = typeof widgetRequest === 'string' ? widgetRequest : ''
+    if (!action || !request || loading || actionLoading) return
+
+    const requestKey = `${action}:${request}`
+    if (processedWidgetActionRef.current === requestKey) return
+    processedWidgetActionRef.current = requestKey
+
+    const runWidgetAction = async () => {
+      const active = weekData?.activeSession ?? null
+      const target = active ?? session
+      setActionLoading(true)
+      setError(null)
+      try {
+        if (action === 'start') {
+          if (active && (active.status === 'ACTIVE' || active.status === 'PAUSED')) {
+            throw new Error('A work session is already open. Resume or finish it first.')
+          }
+          await trackerApi.startWorkSession(today, workMode)
+        } else if (action === 'pause') {
+          if (!target || target.status !== 'ACTIVE') throw new Error('There is no running work session to pause.')
+          await trackerApi.pauseWorkSession(target.id)
+        } else if (action === 'resume') {
+          if (!target || target.status !== 'PAUSED') throw new Error('There is no paused work session to resume.')
+          await trackerApi.resumeWorkSession(target.id)
+        } else if (action === 'finish' || action === 'stop') {
+          if (!target || (target.status !== 'ACTIVE' && target.status !== 'PAUSED')) {
+            throw new Error('There is no open work session to finish.')
+          }
+          await trackerApi.finishWorkSession(target.id)
+        } else {
+          return
+        }
+
+        invalidateWorkSessionCache()
+        await loadData(true)
+        appEvents.emit('work_session:changed')
+        appEvents.emit('calendar:changed')
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Widget action failed')
+      } finally {
+        setActionLoading(false)
+      }
+    }
+
+    void runWidgetAction()
+  }, [widgetAction, widgetRequest, loading, actionLoading, weekData?.activeSession, session, today, workMode, loadData])
 
   const handleClearSession = async (targetSessionId?: string) => {
     const idToDelete = targetSessionId ?? session?.id
