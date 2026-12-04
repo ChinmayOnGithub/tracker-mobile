@@ -44,6 +44,7 @@ export interface WidgetCalendarData {
 export interface WidgetSnapshot {
   version: number
   generatedAt: string
+  generatedAtEpochMs?: number
   date: string
   timezone: string
   today: WidgetTodayData
@@ -157,6 +158,10 @@ export function sanitizeWidgetSnapshot(snapshot: WidgetSnapshot): WidgetSnapshot
   return {
     version: WIDGET_SCHEMA_VERSION,
     generatedAt: snapshot.generatedAt || new Date().toISOString(),
+    generatedAtEpochMs:
+      typeof snapshot.generatedAtEpochMs === 'number' && Number.isFinite(snapshot.generatedAtEpochMs)
+        ? snapshot.generatedAtEpochMs
+        : Date.now(),
     date: snapshot.date || new Date().toISOString().slice(0, 10),
     timezone: snapshot.timezone || 'UTC',
     today: sanitizedToday,

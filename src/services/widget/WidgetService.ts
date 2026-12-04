@@ -101,6 +101,7 @@ export class WidgetService {
     return {
       version: WIDGET_SCHEMA_VERSION,
       generatedAt: new Date().toISOString(),
+      generatedAtEpochMs: Date.now(),
       date: dateStr,
       timezone,
       today: todayData,
@@ -140,6 +141,7 @@ export class WidgetService {
       const updated: WidgetSnapshot = {
         ...current,
         generatedAt: new Date().toISOString(),
+        generatedAtEpochMs: Date.now(),
         work: {
           isActive: Boolean(workSession.isActive),
           status: workSession.status ?? (workSession.isActive ? 'ACTIVE' : 'IDLE'),

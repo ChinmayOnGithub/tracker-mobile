@@ -337,6 +337,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     if (processedWidgetActionRef.current === requestKey) return
     processedWidgetActionRef.current = requestKey
 
+    // Clear widget params from route state so future remounts never replay this action
+    try {
+      router.setParams({ widgetAction: undefined, widgetRequest: undefined })
+    } catch {
+      // Safe fallback if router is not ready
+    }
+
     const runWidgetAction = async () => {
       const active = weekData?.activeSession ?? null
       const target = active ?? session
@@ -364,7 +371,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         }
 
         invalidateWorkSessionCache()
-        await loadData(true)
+        if (date !== today) {
+          onSelectDate?.(today)
+        } else {
+          await loadData(true)
+        }
         appEvents.emit('work_session:changed')
         appEvents.emit('calendar:changed')
       } catch (err) {

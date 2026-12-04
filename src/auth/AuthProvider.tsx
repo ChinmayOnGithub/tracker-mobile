@@ -12,6 +12,7 @@ import { useSQLiteContext } from 'expo-sqlite'
 import { ApiError, clearToken, getToken, setToken, trackerApi } from '@/api/client'
 import type { MobileUser } from '@/api/types'
 import { clearUserLocalData } from '@/db'
+import { WidgetService } from '@/services/widget/WidgetService'
 import { fastCache } from '@/utils/dataCache'
 import type { AuthContextValue } from './types'
 
@@ -151,6 +152,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
     await clearToken()
     await clearCachedUser()
+    void WidgetService.clear()
     setUser(null)
     setError(null)
   }, [db])
