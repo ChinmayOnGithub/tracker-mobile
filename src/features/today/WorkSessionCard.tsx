@@ -26,6 +26,7 @@ import { colors, radius, spacing, typography } from '@/theme/tokens'
 import { fastCache } from '@/utils/dataCache'
 import { addDays, todayYmd } from '@/utils/date'
 import { appEvents } from '@/utils/events'
+import { WidgetService } from '@/services/widget/WidgetService'
 import {
   invalidateWorkSessionCache,
   seedWorkSessionCache,
@@ -89,8 +90,27 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         dateSessions[dateSessions.length - 1] ||
         null
       setSession(primary)
+
+      if (targetDate === today) {
+        const totalDaySec = dateSessions.reduce(
+          (sum, s) => sum + getStoredSessionSeconds(s),
+          0
+        )
+        const primarySec = primary ? getStoredSessionSeconds(primary) : 0
+        void WidgetService.refreshWork({
+          isActive: primary?.status === 'ACTIVE',
+          status: primary?.status ?? 'IDLE',
+          mode: primary?.mode ?? null,
+          elapsedSeconds: primarySec,
+          dailyTotalHours: parseFloat((totalDaySec / 3600).toFixed(2)),
+          weeklyOfficeHours: res.weeklyOfficeHours ?? 0,
+          weeklyTotalHours: res.weeklyTotalHours ?? 0,
+          weeklyGoal: res.weeklyGoal ?? 40,
+          activityName: 'Work Tracker',
+        })
+      }
     },
-    []
+    [today]
   )
 
   // Load session and week data; uses fastCache immediately when switching dates to prevent 00:00:00 flash

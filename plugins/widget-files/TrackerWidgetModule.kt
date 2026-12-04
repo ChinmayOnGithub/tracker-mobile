@@ -19,6 +19,7 @@ class TrackerWidgetModule(private val reactContext: ReactApplicationContext) :
             val prefs = reactContext.getSharedPreferences("TrackerWidgetStorage", Context.MODE_PRIVATE)
             prefs.edit().putString("tracker_widget_snapshot", json).apply()
             TodayWidgetProvider.notifyAllWidgets(reactContext)
+            WorkWidgetProvider.notifyAllWidgets(reactContext)
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("WIDGET_ERROR", e.message, e)
@@ -29,6 +30,7 @@ class TrackerWidgetModule(private val reactContext: ReactApplicationContext) :
     fun reloadAllWidgets(promise: Promise) {
         try {
             TodayWidgetProvider.notifyAllWidgets(reactContext)
+            WorkWidgetProvider.notifyAllWidgets(reactContext)
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("WIDGET_ERROR", e.message, e)

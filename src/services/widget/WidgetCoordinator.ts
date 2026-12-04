@@ -1,4 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite'
+import { trackerApi } from '@/api/client'
+import type { WidgetWorkData } from '@/domain/widget'
 import { appEvents, type AppEventType } from '@/utils/events'
 import {
   TemplateRepository,
@@ -65,16 +67,62 @@ export class WidgetCoordinator {
       const logRepo = new LogRepository(this.db)
       const calendarRepo = new CalendarRepository(this.db)
 
-      const [templates, logs, calendarEvents] = await Promise.all([
+      const [templates, logs, calendarEvents, workSummary] = await Promise.all([
         templateRepo.getActiveTemplates(),
         logRepo.getByDate(dateStr),
         calendarRepo.getByDate(dateStr),
+        trackerApi.getWorkSession(dateStr).catch(() => null),
       ])
+
+      let workSession: WidgetWorkData | null = null
+      if (workSummary) {
+        const dateSessions =
+          workSummary.sessionsForDate ?? (workSummary.sessionForDate ? [workSummary.sessionForDate] : [])
+        const activeOnDate =
+          workSummary.activeSession?.date === dateStr ? workSummary.activeSession : null
+        const primary =
+          activeOnDate ||
+          dateSessions.find((s) => s.status === 'ACTIVE') ||
+          dateSessions.find((s) => s.status === 'PAUSED') ||
+          dateSessions[dateSessions.length - 1] ||
+          null
+        const totalDaySec = dateSessions.reduce(
+          (sum, s) =>
+            sum +
+            (typeof s.elapsedSeconds === 'number'
+              ? s.elapsedSeconds
+              : s.durationSeconds && s.durationSeconds > 0
+                ? s.durationSeconds
+                : (s.durationMinutes || 0) * 60),
+          0
+        )
+        const primaryElapsed =
+          primary?.elapsedSeconds ??
+          (primary?.durationSeconds && primary.durationSeconds > 0
+            ? primary.durationSeconds
+            : (primary?.durationMinutes || 0) * 60)
+
+        workSession = {
+          isActive: primary?.status === 'ACTIVE',
+          status: primary?.status ?? 'IDLE',
+          mode: primary?.mode ?? null,
+          elapsedSeconds: primaryElapsed,
+          dailyTotalHours: parseFloat((totalDaySec / 3600).toFixed(2)),
+          weeklyOfficeHours: workSummary.weeklyOfficeHours ?? 0,
+          weeklyTotalHours: workSummary.weeklyTotalHours ?? 0,
+          weeklyGoal: workSummary.weeklyGoal ?? 40,
+          activityName: 'Work Tracker',
+        }
+      } else {
+        const current = await WidgetService.getSnapshot()
+        workSession = current.work ?? null
+      }
 
       await WidgetService.refreshAll({
         templates,
         logs,
         calendarEvents,
+        workSession,
         dateStr,
       })
     } catch (err) {

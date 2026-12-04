@@ -1,12 +1,12 @@
-const { withAndroidManifest, withDangerousMod, withStringsXml } = require('@expo/config-plugins')
+const { withAndroidManifest, withDangerousMod, withMainApplication, withStringsXml } = require('@expo/config-plugins')
 const fs = require('fs')
 const path = require('path')
 
 /**
- * Expo Config Plugin to install the native Android Today Widget
+ * Expo Config Plugin to install native Android Today & Work Tracker Widgets
  */
 function withAndroidWidget(config) {
-  // 1. Add widget description to strings.xml
+  // 1. Add widget descriptions to strings.xml
   config = withStringsXml(config, (xmlConfig) => {
     const strings = xmlConfig.modResults.resources.string || []
     if (!strings.some((s) => s.$.name === 'widget_today_description')) {
@@ -15,53 +15,101 @@ function withAndroidWidget(config) {
         _: "Tracker today's task progress and next upcoming activity.",
       })
     }
+    if (!strings.some((s) => s.$.name === 'widget_work_description')) {
+      strings.push({
+        $: { name: 'widget_work_description' },
+        _: 'Tracker live work timer, daily hours, and weekly office presence progress.',
+      })
+    }
     xmlConfig.modResults.resources.string = strings
     return xmlConfig
   })
 
-  // 2. Add widget receiver to AndroidManifest.xml
+  // 2. Add Today & Work widget receivers to AndroidManifest.xml
   config = withAndroidManifest(config, (manifestConfig) => {
     const mainApplication = manifestConfig.modResults.manifest.application?.[0]
     if (!mainApplication) return manifestConfig
 
     mainApplication.receiver = mainApplication.receiver || []
 
-    const receiverName = 'com.chinmaypatil.tracker.widget.TodayWidgetProvider'
-    const alreadyExists = mainApplication.receiver.some(
-      (r) => r.$['android:name'] === receiverName || r.$['android:name'] === '.widget.TodayWidgetProvider'
-    )
+    const receivers = [
+      {
+        fqcn: 'com.chinmaypatil.tracker.widget.TodayWidgetProvider',
+        shortName: '.widget.TodayWidgetProvider',
+        label: 'Tracker Today',
+        resource: '@xml/tracker_today_widget_info',
+      },
+      {
+        fqcn: 'com.chinmaypatil.tracker.widget.WorkWidgetProvider',
+        shortName: '.widget.WorkWidgetProvider',
+        label: 'Tracker Work',
+        resource: '@xml/tracker_work_widget_info',
+      },
+    ]
 
-    if (!alreadyExists) {
-      mainApplication.receiver.push({
-        $: {
-          'android:name': '.widget.TodayWidgetProvider',
-          'android:exported': 'true',
-          'android:label': 'Tracker Today',
-        },
-        'intent-filter': [
-          {
-            action: [
-              {
-                $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' },
-              },
-            ],
+    for (const rDef of receivers) {
+      const exists = mainApplication.receiver.some(
+        (r) => r.$['android:name'] === rDef.fqcn || r.$['android:name'] === rDef.shortName
+      )
+      if (!exists) {
+        mainApplication.receiver.push({
+          $: {
+            'android:name': rDef.shortName,
+            'android:exported': 'true',
+            'android:label': rDef.label,
           },
-        ],
-        'meta-data': [
-          {
-            $: {
-              'android:name': 'android.appwidget.provider',
-              'android:resource': '@xml/tracker_today_widget_info',
+          'intent-filter': [
+            {
+              action: [
+                {
+                  $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' },
+                },
+              ],
             },
-          },
-        ],
-      })
+          ],
+          'meta-data': [
+            {
+              $: {
+                'android:name': 'android.appwidget.provider',
+                'android:resource': rDef.resource,
+              },
+            },
+          ],
+        })
+      }
     }
 
     return manifestConfig
   })
 
-  // 3. Copy files during dangerous mod phase
+  // 3. Register TrackerWidgetPackage in MainApplication
+  config = withMainApplication(config, (appConfig) => {
+    let contents = appConfig.modResults.contents
+    const importStmt = 'import com.chinmaypatil.tracker.widget.TrackerWidgetPackage'
+    if (!contents.includes(importStmt)) {
+      contents = contents.replace(
+        /^(package\s+[^\n]+\n)/,
+        `$1${importStmt}\n`
+      )
+    }
+    if (!contents.includes('TrackerWidgetPackage()')) {
+      if (contents.includes('packages.apply {')) {
+        contents = contents.replace(
+          'packages.apply {',
+          'packages.apply {\n              add(TrackerWidgetPackage())'
+        )
+      } else if (contents.includes('return packages')) {
+        contents = contents.replace(
+          'return packages',
+          'packages.add(TrackerWidgetPackage())\n      return packages'
+        )
+      }
+    }
+    appConfig.modResults.contents = contents
+    return appConfig
+  })
+
+  // 4. Copy layout, xml, drawable, and Kotlin files during dangerous mod phase
   config = withDangerousMod(config, [
     'android',
     async (dangerousConfig) => {
@@ -83,22 +131,15 @@ function withAndroidWidget(config) {
       fs.mkdirSync(drawableDir, { recursive: true })
 
       // Copy layout & drawable files
-      fs.copyFileSync(
-        path.join(widgetFilesDir, 'tracker_today_widget.xml'),
-        path.join(layoutDir, 'tracker_today_widget.xml')
-      )
-      fs.copyFileSync(
-        path.join(widgetFilesDir, 'tracker_today_widget_info.xml'),
-        path.join(xmlDir, 'tracker_today_widget_info.xml')
-      )
-      fs.copyFileSync(
-        path.join(widgetFilesDir, 'tracker_widget_bg.xml'),
-        path.join(drawableDir, 'tracker_widget_bg.xml')
-      )
-      fs.copyFileSync(
-        path.join(widgetFilesDir, 'tracker_widget_card_bg.xml'),
-        path.join(drawableDir, 'tracker_widget_card_bg.xml')
-      )
+      for (const file of ['tracker_today_widget.xml', 'tracker_work_widget.xml']) {
+        fs.copyFileSync(path.join(widgetFilesDir, file), path.join(layoutDir, file))
+      }
+      for (const file of ['tracker_today_widget_info.xml', 'tracker_work_widget_info.xml']) {
+        fs.copyFileSync(path.join(widgetFilesDir, file), path.join(xmlDir, file))
+      }
+      for (const file of ['tracker_widget_bg.xml', 'tracker_widget_card_bg.xml']) {
+        fs.copyFileSync(path.join(widgetFilesDir, file), path.join(drawableDir, file))
+      }
 
       // Copy Kotlin source files to package directory
       const kotlinPackageDir = path.join(
@@ -114,18 +155,14 @@ function withAndroidWidget(config) {
       )
       fs.mkdirSync(kotlinPackageDir, { recursive: true })
 
-      fs.copyFileSync(
-        path.join(widgetFilesDir, 'TodayWidgetProvider.kt'),
-        path.join(kotlinPackageDir, 'TodayWidgetProvider.kt')
-      )
-      fs.copyFileSync(
-        path.join(widgetFilesDir, 'TrackerWidgetModule.kt'),
-        path.join(kotlinPackageDir, 'TrackerWidgetModule.kt')
-      )
-      fs.copyFileSync(
-        path.join(widgetFilesDir, 'TrackerWidgetPackage.kt'),
-        path.join(kotlinPackageDir, 'TrackerWidgetPackage.kt')
-      )
+      for (const file of [
+        'TodayWidgetProvider.kt',
+        'WorkWidgetProvider.kt',
+        'TrackerWidgetModule.kt',
+        'TrackerWidgetPackage.kt',
+      ]) {
+        fs.copyFileSync(path.join(widgetFilesDir, file), path.join(kotlinPackageDir, file))
+      }
 
       return dangerousConfig
     },

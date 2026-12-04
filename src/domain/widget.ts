@@ -22,7 +22,13 @@ export interface WidgetTodayData {
 
 export interface WidgetWorkData {
   isActive: boolean
+  status?: 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'IDLE'
+  mode?: 'office' | 'wfh' | null
   elapsedSeconds: number
+  dailyTotalHours?: number
+  weeklyOfficeHours?: number
+  weeklyTotalHours?: number
+  weeklyGoal?: number
   activityName?: string | null
 }
 
@@ -111,7 +117,25 @@ export function sanitizeWidgetSnapshot(snapshot: WidgetSnapshot): WidgetSnapshot
   const sanitizedWork: WidgetWorkData | null = snapshot.work
     ? {
         isActive: Boolean(snapshot.work.isActive),
+        status: snapshot.work.status ?? (snapshot.work.isActive ? 'ACTIVE' : 'IDLE'),
+        mode: snapshot.work.mode === 'office' || snapshot.work.mode === 'wfh' ? snapshot.work.mode : null,
         elapsedSeconds: Math.max(0, Number(snapshot.work.elapsedSeconds || 0)),
+        dailyTotalHours:
+          typeof snapshot.work.dailyTotalHours === 'number'
+            ? Math.max(0, snapshot.work.dailyTotalHours)
+            : undefined,
+        weeklyOfficeHours:
+          typeof snapshot.work.weeklyOfficeHours === 'number'
+            ? Math.max(0, snapshot.work.weeklyOfficeHours)
+            : undefined,
+        weeklyTotalHours:
+          typeof snapshot.work.weeklyTotalHours === 'number'
+            ? Math.max(0, snapshot.work.weeklyTotalHours)
+            : undefined,
+        weeklyGoal:
+          typeof snapshot.work.weeklyGoal === 'number'
+            ? Math.max(0, snapshot.work.weeklyGoal)
+            : undefined,
         activityName: snapshot.work.activityName
           ? String(snapshot.work.activityName).slice(0, 80)
           : null,

@@ -16,11 +16,7 @@ export interface BuildSnapshotParams {
   logs: ActivityLog[]
   dateStr: string
   timezone?: string
-  workSession?: {
-    isActive: boolean
-    elapsedSeconds: number
-    activityName?: string | null
-  } | null
+  workSession?: WidgetWorkData | null
   calendarEvents?: LocalCalendarEvent[] | null
 }
 
@@ -70,7 +66,13 @@ export class WidgetService {
     const workData: WidgetWorkData | null = workSession
       ? {
           isActive: Boolean(workSession.isActive),
+          status: workSession.status ?? (workSession.isActive ? 'ACTIVE' : 'IDLE'),
+          mode: workSession.mode ?? null,
           elapsedSeconds: Math.max(0, workSession.elapsedSeconds),
+          dailyTotalHours: workSession.dailyTotalHours,
+          weeklyOfficeHours: workSession.weeklyOfficeHours,
+          weeklyTotalHours: workSession.weeklyTotalHours,
+          weeklyGoal: workSession.weeklyGoal,
           activityName: workSession.activityName || null,
         }
       : null
@@ -131,11 +133,7 @@ export class WidgetService {
   /**
    * Refreshes the work session section of the widget snapshot.
    */
-  static async refreshWork(workSession: {
-    isActive: boolean
-    elapsedSeconds: number
-    activityName?: string | null
-  }): Promise<boolean> {
+  static async refreshWork(workSession: WidgetWorkData): Promise<boolean> {
     try {
       const current = await WidgetStorage.getSnapshot()
       const updated: WidgetSnapshot = {
@@ -143,7 +141,13 @@ export class WidgetService {
         generatedAt: new Date().toISOString(),
         work: {
           isActive: Boolean(workSession.isActive),
+          status: workSession.status ?? (workSession.isActive ? 'ACTIVE' : 'IDLE'),
+          mode: workSession.mode ?? null,
           elapsedSeconds: Math.max(0, workSession.elapsedSeconds),
+          dailyTotalHours: workSession.dailyTotalHours,
+          weeklyOfficeHours: workSession.weeklyOfficeHours,
+          weeklyTotalHours: workSession.weeklyTotalHours,
+          weeklyGoal: workSession.weeklyGoal,
           activityName: workSession.activityName || null,
         },
       }
