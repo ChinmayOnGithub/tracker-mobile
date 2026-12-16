@@ -96,7 +96,7 @@ export interface WorkSession {
   endedAt: string | null
   durationMinutes: number
   durationSeconds?: number
-  version?: number
+  version: number
   inTime?: string | null
   outTime?: string | null
   elapsedSeconds?: number
