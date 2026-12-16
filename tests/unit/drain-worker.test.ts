@@ -1,7 +1,20 @@
 import { describe, it, expect, mock } from 'bun:test'
-import { drainOutbox } from '@/sync/drainWorker'
-import { trackerApi } from '@/api/client'
 import type { SQLiteDatabase } from 'expo-sqlite'
+
+// These native modules must be mocked before importing the API client.
+mock.module('expo-secure-store', () => ({
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+  deleteItemAsync: async () => {},
+  AFTER_FIRST_UNLOCK: 'AFTER_FIRST_UNLOCK',
+}))
+mock.module('react-native', () => ({
+  Platform: { OS: 'ios' },
+  NativeModules: {},
+}))
+
+const { drainOutbox } = await import('@/sync/drainWorker')
+const { trackerApi } = await import('@/api/client')
 
 interface MutationQueueRow {
   id: string
