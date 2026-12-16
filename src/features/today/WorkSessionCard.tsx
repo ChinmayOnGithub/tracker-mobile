@@ -107,6 +107,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         const widgetElapsed = widgetPrimary ? getStoredSessionSeconds(widgetPrimary) : primarySec
         void WidgetService.refreshWork({
           sessionId: widgetPrimary?.id ?? null,
+          sessionVersion: widgetPrimary?.version ?? null,
           isActive: widgetPrimary?.status === 'ACTIVE',
           status: widgetPrimary?.status ?? 'IDLE',
           mode: widgetPrimary?.mode ?? null,
@@ -201,14 +202,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     updateTick()
     const interval = setInterval(updateTick, 1000)
 
-    // Authoritative server sync every 5 seconds while any session is ACTIVE
-    const syncInterval = setInterval(() => {
-      void loadData(true)
-    }, 5000)
-
     return () => {
       clearInterval(interval)
-      clearInterval(syncInterval)
     }
   }, [session, date, weekData?.activeSession, fetchedAtMs, loadData])
 
@@ -320,17 +315,36 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }
 
   const handleFinish = async () => {
-    if (!session) return
+    if (!session || actionLoading) return
+    const finishedAt = new Date()
+    const previousSession = session
+    const finalElapsed = session.status === 'ACTIVE' && session.startedAt
+      ? getStoredSessionSeconds(session) + Math.max(0, Math.floor((finishedAt.getTime() - fetchedAtMs) / 1000))
+      : getStoredSessionSeconds(session)
+    const optimisticSession: WorkSession = {
+      ...session,
+      status: 'COMPLETED',
+      startedAt: null,
+      endedAt: finishedAt.toISOString(),
+      durationSeconds: finalElapsed,
+      durationMinutes: Math.round(finalElapsed / 60),
+      elapsedSeconds: finalElapsed,
+    }
     setActionLoading(true)
     setError(null)
+    setSession(optimisticSession)
+    setSessionsForDate((current) => current.map((item) => item.id === session.id ? optimisticSession : item))
     try {
-      const res = await trackerApi.finishWorkSession(session.id, session.version)
+      const res = await trackerApi.finishWorkSession(session.id, session.version, finishedAt)
       setSession(res.session)
+      setSessionsForDate((current) => current.map((item) => item.id === res.session.id ? res.session : item))
       invalidateWorkSessionCache()
-      await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
+      void loadData(true)
     } catch (err) {
+      setSession(previousSession)
+      setSessionsForDate((current) => current.map((item) => item.id === previousSession.id ? previousSession : item))
       await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to finish session')
     } finally {
@@ -359,7 +373,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setError(null)
     try {
       if (target.loggingMode === 'timer') {
-        if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(inTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(outTime)) {
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(inTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(outTime)) {
           setError('Enter both in and out times in HH:mm format')
           return
         }
