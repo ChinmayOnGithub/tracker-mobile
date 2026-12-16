@@ -78,6 +78,13 @@ jobs:
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install
 
+      - name: Use preinstalled JDK in CI
+        run: |
+          SETTINGS="node_modules/@react-native/gradle-plugin/settings.gradle.kts"
+          if grep -q 'foojay-resolver-convention' "$SETTINGS"; then
+            sed -i '/foojay-resolver-convention/d' "$SETTINGS"
+          fi
+
       - name: Assemble debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
