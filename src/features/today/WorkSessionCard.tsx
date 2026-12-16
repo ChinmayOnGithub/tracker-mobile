@@ -15,6 +15,7 @@ import { Button } from '@/components/Button'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { createWorkSessionRequestId, trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
 import {
+  calculateOptimisticFinishSeconds,
   formatHoursTwoDecimals,
   formatTimer,
   getDayOfMonth,
@@ -318,9 +319,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     if (!session || actionLoading) return
     const finishedAt = new Date()
     const previousSession = session
-    const finalElapsed = session.status === 'ACTIVE' && session.startedAt
-      ? getStoredSessionSeconds(session) + Math.max(0, Math.floor((finishedAt.getTime() - fetchedAtMs) / 1000))
-      : getStoredSessionSeconds(session)
+    const finalElapsed = calculateOptimisticFinishSeconds(session, finishedAt.getTime(), fetchedAtMs)
     const optimisticSession: WorkSession = {
       ...session,
       status: 'COMPLETED',
