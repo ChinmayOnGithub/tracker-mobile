@@ -292,6 +292,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to pause session')
     } finally {
       setActionLoading(false)
@@ -310,6 +311,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to resume session')
     } finally {
       setActionLoading(false)
@@ -328,6 +330,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to finish session')
     } finally {
       setActionLoading(false)
@@ -398,7 +401,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           if (active && (active.status === 'ACTIVE' || active.status === 'PAUSED')) {
             throw new Error('A work session is already open. Resume or finish it first.')
           }
-          await trackerApi.startWorkSession(today, workMode)
+          await trackerApi.startWorkSession(today, workMode, undefined, createWorkSessionRequestId())
         } else if (action === 'pause') {
           if (!target || target.status !== 'ACTIVE') throw new Error('There is no running work session to pause.')
           await trackerApi.pauseWorkSession(target.id, target.version)
@@ -448,6 +451,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to clear session')
     } finally {
       setActionLoading(false)
