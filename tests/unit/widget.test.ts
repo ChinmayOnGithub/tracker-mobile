@@ -14,6 +14,8 @@ describe('Android Work & Today Widget Domain', () => {
       ...empty,
       work: {
         isActive: true,
+        sessionId: 'session-123',
+        sessionVersion: 7,
         status: 'ACTIVE',
         mode: 'office',
         elapsedSeconds: 3725,
@@ -26,6 +28,8 @@ describe('Android Work & Today Widget Domain', () => {
     })
 
     expect(sanitized.work?.isActive).toBe(true)
+    expect(sanitized.work?.sessionId).toBe('session-123')
+    expect(sanitized.work?.sessionVersion).toBe(7)
     expect(sanitized.work?.status).toBe('ACTIVE')
     expect(sanitized.work?.mode).toBe('office')
     expect(sanitized.work?.elapsedSeconds).toBe(3725)

@@ -24,6 +24,9 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+import java.net.URLEncoder
 
 class WorkWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
@@ -52,11 +55,14 @@ class WorkWidgetProvider : AppWidgetProvider() {
 
         val action = intent.getStringExtra(EXTRA_ACTION) ?: return
         val sessionIdExtra = intent.getStringExtra(EXTRA_SESSION_ID)
+        val sessionVersionExtra = intent.getLongExtra(EXTRA_SESSION_VERSION, -1L).takeIf { it > 0L }
+        val actionAtEpochMs = System.currentTimeMillis()
+        val timeZoneId = TimeZone.getDefault().id
         val pendingResult = goAsync()
 
         Thread {
             try {
-                handleWorkActionInBackground(context, action, sessionIdExtra)
+                handleWorkActionInBackground(context, action, sessionIdExtra, sessionVersionExtra, actionAtEpochMs, timeZoneId)
             } finally {
                 pendingResult.finish()
             }
@@ -67,6 +73,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
         const val ACTION_WORK_ACTION = "com.chinmaypatil.tracker.widget.WORK_ACTION"
         const val EXTRA_ACTION = "work_action"
         const val EXTRA_SESSION_ID = "session_id"
+        const val EXTRA_SESSION_VERSION = "session_version"
 
         private fun localTodayStr(): String {
             return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -127,7 +134,10 @@ class WorkWidgetProvider : AppWidgetProvider() {
         private fun handleWorkActionInBackground(
             context: Context,
             action: String,
-            sessionIdExtra: String?
+            sessionIdExtra: String?,
+            sessionVersionExtra: Long?,
+            actionAtEpochMs: Long,
+            timeZoneId: String
         ) {
             val authPrefs = context.getSharedPreferences("TrackerWidgetAuth", Context.MODE_PRIVATE)
             val apiUrl = authPrefs.getString("api_url", null)?.trimEnd('/')
@@ -143,34 +153,46 @@ class WorkWidgetProvider : AppWidgetProvider() {
 
             try {
                 var targetSessionId = sessionIdExtra
+                var expectedVersion = sessionVersionExtra
 
-                // Resolve open session ID from server if not cached or before pause/resume/finish
-                if (action != "start" && targetSessionId.isNullOrEmpty()) {
-                    val (getCode, getBody) = httpRequest("$endpoint?date=$today", "GET", token)
+                if (action != "start" && (targetSessionId.isNullOrEmpty() || expectedVersion == null)) {
+                    val tz = URLEncoder.encode(timeZoneId, "UTF-8")
+                    val (getCode, getBody) = httpRequest("$endpoint?date=$today&timeZone=$tz", "GET", token)
                     if (getCode in 200..299) {
                         val getJson = JSONObject(getBody).optJSONObject("data")
                         val activeObj = getJson?.optJSONObject("activeSession") ?: getJson?.optJSONObject("sessionForDate")
                         targetSessionId = activeObj?.optString("id", "")
+                        expectedVersion = activeObj?.optLong("version", -1L)?.takeIf { it > 0L }
                     }
                 }
 
                 val mutationResult = when (action) {
                     "start" -> {
                         val payload = JSONObject().apply {
+                            put("id", UUID.randomUUID().toString())
                             put("action", "start")
                             put("date", today)
                             put("mode", "office")
+                            put("timeZone", timeZoneId)
                         }.toString()
                         httpRequest(endpoint, "POST", token, payload)
                     }
                     "pause", "resume", "finish" -> {
-                        if (targetSessionId.isNullOrEmpty()) {
+                        if (targetSessionId.isNullOrEmpty() || expectedVersion == null) {
                             openAppFallback(context)
                             return
                         }
                         val payload = JSONObject().apply {
                             put("id", targetSessionId)
                             put("action", action)
+                            put("expectedVersion", expectedVersion)
+                            put("timeZone", timeZoneId)
+                            if (action == "finish") {
+                                val finishedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                                    timeZone = TimeZone.getTimeZone("UTC")
+                                }.format(Date(actionAtEpochMs))
+                                put("finishedAt", finishedAt)
+                            }
                         }.toString()
                         httpRequest(endpoint, "PATCH", token, payload)
                     }
@@ -186,8 +208,8 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     return
                 }
 
-                // Fetch fresh authoritative summary and update shared widget snapshot
-                val (refreshCode, refreshBody) = httpRequest("$endpoint?date=$today&_t=${System.currentTimeMillis()}", "GET", token)
+                val tz = URLEncoder.encode(timeZoneId, "UTF-8")
+                val (refreshCode, refreshBody) = httpRequest("$endpoint?date=$today&timeZone=$tz&_t=${System.currentTimeMillis()}", "GET", token)
                 if (refreshCode in 200..299) {
                     val data = JSONObject(refreshBody).optJSONObject("data")
                     if (data != null) {
@@ -220,6 +242,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         val sid = primary?.optString("id", "") ?: ""
                         val workJson = JSONObject().apply {
                             put("sessionId", if (sid.isNotEmpty()) sid else JSONObject.NULL)
+                            put("sessionVersion", primary?.optLong("version", -1L)?.takeIf { it > 0L } ?: JSONObject.NULL)
                             put("isActive", primaryStatus == "ACTIVE")
                             put("status", primaryStatus)
                             put("mode", primary?.optString("mode", "") ?: "")
@@ -274,13 +297,17 @@ class WorkWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int,
             requestOffset: Int,
             action: String,
-            sessionId: String?
+            sessionId: String?,
+            sessionVersion: Long?
         ): PendingIntent {
             val intent = Intent(context, WorkWidgetProvider::class.java).apply {
                 this.action = ACTION_WORK_ACTION
                 putExtra(EXTRA_ACTION, action)
                 if (!sessionId.isNullOrEmpty()) {
                     putExtra(EXTRA_SESSION_ID, sessionId)
+                }
+                if (sessionVersion != null && sessionVersion > 0L) {
+                    putExtra(EXTRA_SESSION_VERSION, sessionVersion)
                 }
             }
             return PendingIntent.getBroadcast(
@@ -332,6 +359,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
             val snapshotJsonStr = prefs.getString("tracker_widget_snapshot", null)
             var currentStatus = "IDLE"
             var activeSessionId: String? = null
+            var activeSessionVersion: Long? = null
 
             if (!snapshotJsonStr.isNullOrEmpty()) {
                 try {
@@ -347,6 +375,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         val status = if (isStaleDay && rawStatus != "ACTIVE" && rawStatus != "PAUSED") "IDLE" else rawStatus
                         currentStatus = status
                         activeSessionId = work.optString("sessionId", "").ifEmpty { null }
+                        activeSessionVersion = work.optLong("sessionVersion", -1L).takeIf { it > 0L }
 
                         val mode = work.optString("mode", "").uppercase(Locale.US)
                         val elapsedSeconds = work.optLong("elapsedSeconds", 0L).coerceAtLeast(0L)
@@ -447,14 +476,14 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#1a1002"))
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,
-                        buildWorkActionPendingIntent(context, appWidgetId, 1, "pause", activeSessionId)
+                        buildWorkActionPendingIntent(context, appWidgetId, 1, "pause", activeSessionId, activeSessionVersion)
                     )
 
                     views.setViewVisibility(R.id.work_widget_finish_button, View.VISIBLE)
                     views.setTextViewText(R.id.work_widget_finish_button, if (isCompactW) "STOP" else "FINISH")
                     views.setOnClickPendingIntent(
                         R.id.work_widget_finish_button,
-                        buildWorkActionPendingIntent(context, appWidgetId, 2, "finish", activeSessionId)
+                        buildWorkActionPendingIntent(context, appWidgetId, 2, "finish", activeSessionId, activeSessionVersion)
                     )
                 }
                 "PAUSED" -> {
@@ -463,14 +492,14 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#07140f"))
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,
-                        buildWorkActionPendingIntent(context, appWidgetId, 1, "resume", activeSessionId)
+                        buildWorkActionPendingIntent(context, appWidgetId, 1, "resume", activeSessionId, activeSessionVersion)
                     )
 
                     views.setViewVisibility(R.id.work_widget_finish_button, View.VISIBLE)
                     views.setTextViewText(R.id.work_widget_finish_button, if (isCompactW) "STOP" else "FINISH")
                     views.setOnClickPendingIntent(
                         R.id.work_widget_finish_button,
-                        buildWorkActionPendingIntent(context, appWidgetId, 2, "finish", activeSessionId)
+                        buildWorkActionPendingIntent(context, appWidgetId, 2, "finish", activeSessionId, activeSessionVersion)
                     )
                 }
                 else -> {
@@ -479,7 +508,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#07140f"))
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,
-                        buildWorkActionPendingIntent(context, appWidgetId, 1, "start", null)
+                        buildWorkActionPendingIntent(context, appWidgetId, 1, "start", null, null)
                     )
                     views.setViewVisibility(R.id.work_widget_finish_button, View.GONE)
                 }

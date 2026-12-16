@@ -187,3 +187,24 @@ export function calculateSessionHours(
 ): number {
   return calculateSessionSeconds(session, nowMs) / 3600
 }
+
+/** Computes the local display value at the Finish tap without waiting for the API. */
+export function calculateOptimisticFinishSeconds(
+  session: {
+    status: string
+    startedAt?: string | null
+    elapsedSeconds?: number
+    durationSeconds?: number
+    durationMinutes?: number
+  },
+  finishedAtMs: number,
+  receivedAtMs: number
+): number {
+  const baseSeconds = typeof session.elapsedSeconds === 'number' && session.elapsedSeconds >= 0
+    ? session.elapsedSeconds
+    : typeof session.durationSeconds === 'number' && session.durationSeconds >= 0
+      ? session.durationSeconds
+      : Math.max(0, (session.durationMinutes || 0) * 60)
+  if (session.status !== 'ACTIVE' || !session.startedAt) return baseSeconds
+  return baseSeconds + Math.max(0, Math.floor((finishedAtMs - receivedAtMs) / 1000))
+}

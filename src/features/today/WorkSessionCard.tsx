@@ -13,8 +13,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Card } from '@/components/Card'
 import { Button } from '@/components/Button'
 import { TrackerIcon } from '@/components/TrackerIcon'
-import { trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
+import { createWorkSessionRequestId, trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
 import {
+  calculateOptimisticFinishSeconds,
   formatHoursTwoDecimals,
   formatTimer,
   getDayOfMonth,
@@ -53,11 +54,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const { widgetAction, widgetRequest } = useLocalSearchParams<{ widgetAction?: string; widgetRequest?: string }>()
   const today = todayYmd()
   const processedWidgetActionRef = useRef<string | null>(null)
+  const startRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
+  const manualRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
 
   const [session, setSession] = useState<WorkSession | null>(null)
   const [sessionsForDate, setSessionsForDate] = useState<WorkSession[]>([])
   const [weekData, setWeekData] = useState<WorkSessionResponse | null>(null)
-  const [fetchedAtMs, setFetchedAtMs] = useState<number>(() => Date.now())
+  const [fetchedAtMs, setFetchedAtMs] = useState<number>(() => performance.now())
   const [tickDeltaSec, setTickDeltaSec] = useState<number>(0)
   const [loading, setLoading] = useState(true)
   const [isDateLoading, setIsDateLoading] = useState(false)
@@ -70,12 +73,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [loggingType, setLoggingType] = useState<'timer' | 'manual'>('timer')
   const [workMode, setWorkMode] = useState<'office' | 'wfh'>('office')
   const [inTime, setInTime] = useState<string>('')
+  const [outTime, setOutTime] = useState<string>('')
   const [manualHours, setManualHours] = useState<string>('8.00')
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
 
   const applyResponse = useCallback(
     (res: WorkSessionResponse, targetDate: string) => {
       // Record local monotonic receipt time so 1s display interpolation is immune to server/device clock skew
-      setFetchedAtMs(Date.now())
+      setFetchedAtMs(performance.now())
       setTickDeltaSec(0)
       setWeekData(res)
 
@@ -103,6 +108,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         const widgetElapsed = widgetPrimary ? getStoredSessionSeconds(widgetPrimary) : primarySec
         void WidgetService.refreshWork({
           sessionId: widgetPrimary?.id ?? null,
+          sessionVersion: widgetPrimary?.version ?? null,
           isActive: widgetPrimary?.status === 'ACTIVE',
           status: widgetPrimary?.status ?? 'IDLE',
           mode: widgetPrimary?.mode ?? null,
@@ -187,7 +193,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     const serverBaseElapsedSec = session ? getStoredSessionSeconds(session) : 0
 
     const updateTick = () => {
-      const deltaSec = Math.max(0, Math.floor((Date.now() - fetchedAtMs) / 1000))
+      const deltaSec = Math.max(0, Math.floor((performance.now() - fetchedAtMs) / 1000))
       setTickDeltaSec(deltaSec)
       if (hasRunningSelectedSession) {
         setElapsedSeconds(serverBaseElapsedSec + deltaSec)
@@ -197,14 +203,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     updateTick()
     const interval = setInterval(updateTick, 1000)
 
-    // Authoritative server sync every 5 seconds while any session is ACTIVE
-    const syncInterval = setInterval(() => {
-      void loadData(true)
-    }, 5000)
-
     return () => {
       clearInterval(interval)
-      clearInterval(syncInterval)
     }
   }, [session, date, weekData?.activeSession, fetchedAtMs, loadData])
 
@@ -230,11 +230,18 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
+      const fingerprint = JSON.stringify([date, workMode, inTime.trim() || null])
+      const requestId = startRequestIdRef.current?.fingerprint === fingerprint
+        ? startRequestIdRef.current.id
+        : createWorkSessionRequestId()
+      startRequestIdRef.current = { fingerprint, id: requestId }
       const res = await trackerApi.startWorkSession(
         date,
         workMode,
-        inTime.trim() || undefined
+        inTime.trim() || undefined,
+        requestId
       )
+      startRequestIdRef.current = null
       setSession(res.session)
       setInTime('')
       invalidateWorkSessionCache()
@@ -259,7 +266,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setError(null)
     try {
       const durationMinutes = Math.round(hours * 60)
-      const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes)
+      const fingerprint = JSON.stringify([date, workMode, durationMinutes])
+      const requestId = manualRequestIdRef.current?.fingerprint === fingerprint
+        ? manualRequestIdRef.current.id
+        : createWorkSessionRequestId()
+      manualRequestIdRef.current = { fingerprint, id: requestId }
+      const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes, requestId)
+      manualRequestIdRef.current = null
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
@@ -277,13 +290,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      const res = await trackerApi.pauseWorkSession(session.id)
+      const res = await trackerApi.pauseWorkSession(session.id, session.version)
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to pause session')
     } finally {
       setActionLoading(false)
@@ -295,13 +309,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      const res = await trackerApi.resumeWorkSession(session.id)
+      const res = await trackerApi.resumeWorkSession(session.id, session.version)
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to resume session')
     } finally {
       setActionLoading(false)
@@ -309,18 +324,86 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }
 
   const handleFinish = async () => {
-    if (!session) return
+    if (!session || actionLoading) return
+    const finishedAt = new Date()
+    const finishedAtMonotonicMs = performance.now()
+    const previousSession = session
+    const finalElapsed = calculateOptimisticFinishSeconds(session, finishedAtMonotonicMs, fetchedAtMs)
+    const optimisticSession: WorkSession = {
+      ...session,
+      status: 'COMPLETED',
+      startedAt: null,
+      endedAt: finishedAt.toISOString(),
+      durationSeconds: finalElapsed,
+      durationMinutes: Math.round(finalElapsed / 60),
+      elapsedSeconds: finalElapsed,
+    }
+    setActionLoading(true)
+    setError(null)
+    setSession(optimisticSession)
+    setSessionsForDate((current) => current.map((item) => item.id === session.id ? optimisticSession : item))
+    try {
+      const res = await trackerApi.finishWorkSession(session.id, session.version, finishedAt)
+      setSession(res.session)
+      setSessionsForDate((current) => current.map((item) => item.id === res.session.id ? res.session : item))
+      invalidateWorkSessionCache()
+      appEvents.emit('work_session:changed')
+      appEvents.emit('calendar:changed')
+      void loadData(true)
+    } catch (err) {
+      setSession(previousSession)
+      setSessionsForDate((current) => current.map((item) => item.id === previousSession.id ? previousSession : item))
+      await loadData(true)
+      setError(err instanceof Error ? err.message : 'Failed to finish session')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleEditSession = (target: WorkSession) => {
+    setEditingSessionId(target.id)
+    setWorkMode(target.mode)
+    setInTime(target.inTime ?? '')
+    setOutTime(target.outTime ?? '')
+    setManualHours((getStoredSessionSeconds(target) / 3600).toFixed(2))
+    setLoggingType('manual')
+  }
+
+  const handleSaveSessionEdit = async () => {
+    const target = sessionsForDate.find((item) => item.id === editingSessionId)
+    const hours = Number(manualHours)
+    if (!target) return
+    if (!Number.isFinite(hours) || hours < 0 || hours > 24) {
+      setError('Enter a valid duration between 0 and 24 hours')
+      return
+    }
     setActionLoading(true)
     setError(null)
     try {
-      const res = await trackerApi.finishWorkSession(session.id)
-      setSession(res.session)
+      if (target.loggingMode === 'timer') {
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(inTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(outTime)) {
+          setError('Enter both in and out times in HH:mm format')
+          return
+        }
+        await trackerApi.updateWorkSession(target.id, {
+          mode: workMode,
+          inTime,
+          outTime,
+        }, target.version)
+      } else {
+        await trackerApi.updateWorkSession(target.id, {
+          mode: workMode,
+          durationMinutes: Math.round(hours * 60),
+        }, target.version)
+      }
+      setEditingSessionId(null)
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to finish session')
+      await loadData(true)
+      setError(err instanceof Error ? err.message : 'Failed to update work session')
     } finally {
       setActionLoading(false)
     }
@@ -355,18 +438,18 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           if (active && (active.status === 'ACTIVE' || active.status === 'PAUSED')) {
             throw new Error('A work session is already open. Resume or finish it first.')
           }
-          await trackerApi.startWorkSession(today, workMode)
+          await trackerApi.startWorkSession(today, workMode, undefined, createWorkSessionRequestId())
         } else if (action === 'pause') {
           if (!target || target.status !== 'ACTIVE') throw new Error('There is no running work session to pause.')
-          await trackerApi.pauseWorkSession(target.id)
+          await trackerApi.pauseWorkSession(target.id, target.version)
         } else if (action === 'resume') {
           if (!target || target.status !== 'PAUSED') throw new Error('There is no paused work session to resume.')
-          await trackerApi.resumeWorkSession(target.id)
+          await trackerApi.resumeWorkSession(target.id, target.version)
         } else if (action === 'finish' || action === 'stop') {
           if (!target || (target.status !== 'ACTIVE' && target.status !== 'PAUSED')) {
             throw new Error('There is no open work session to finish.')
           }
-          await trackerApi.finishWorkSession(target.id)
+          await trackerApi.finishWorkSession(target.id, target.version)
         } else {
           return
         }
@@ -389,14 +472,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     void runWidgetAction()
   }, [widgetAction, widgetRequest, loading, actionLoading, weekData?.activeSession, session, today, workMode, loadData])
 
-  const handleClearSession = async (targetSessionId?: string) => {
-    const idToDelete = targetSessionId ?? session?.id
-    if (!idToDelete) return
+  const handleClearSession = async (target?: WorkSession) => {
+    const targetSession = target ?? session
+    if (!targetSession) return
     setActionLoading(true)
     setError(null)
     try {
-      await trackerApi.deleteWorkSession(idToDelete)
-      if (!targetSessionId || targetSessionId === session?.id) {
+      await trackerApi.deleteWorkSession(targetSession.id, targetSession.version)
+      if (!target || target.id === session?.id) {
         setSession(null)
         setElapsedSeconds(0)
       }
@@ -405,6 +488,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to clear session')
     } finally {
       setActionLoading(false)
@@ -420,7 +504,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       `This will permanently delete this ${target.mode.toUpperCase()} work session (${hoursStr}) for ${date} and remove it from your calendar and weekly totals. This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete Permanently', style: 'destructive', onPress: () => void handleClearSession(target.id) },
+        { text: 'Delete Permanently', style: 'destructive', onPress: () => void handleClearSession(target) },
       ]
     )
   }
@@ -799,6 +883,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                       {formatHoursTwoDecimals(getStoredSessionSeconds(item) / 3600)}
                     </Text>
                     <Pressable
+                      accessibilityLabel={`Edit ${item.mode} session`}
+                      hitSlop={8}
+                      onPress={() => handleEditSession(item)}
+                      style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <TrackerIcon name="edit-2" size="xs" color={colors.textMuted} />
+                    </Pressable>
+                    <Pressable
                       accessibilityLabel={`Remove ${item.mode} session`}
                       hitSlop={8}
                       onPress={() => confirmClearSession(item)}
@@ -811,6 +903,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               </View>
             ) : (
               <View style={styles.completedActionRow}>
+                <Button
+                  disabled={actionLoading}
+                  label="Edit"
+                  onPress={() => session && handleEditSession(session)}
+                  size="sm"
+                  variant="outline"
+                />
                 <Button
                   disabled={actionLoading}
                   label="Clear Presence"
@@ -834,11 +933,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       {(!session || !isRunning && !isPaused) && (
         <View style={styles.setupContainer}>
           <Text style={styles.controlsHeader}>
-            {isCompleted ? 'Log Additional Session / Hours' : 'Start or Log Work'}
+            {editingSessionId ? 'Edit Work Session' : isCompleted ? 'Log Additional Session / Hours' : 'Start or Log Work'}
           </Text>
 
           {/* Mode Switch: Timer vs Manual */}
-          <View style={styles.segmentedControl}>
+          {!editingSessionId && <View style={styles.segmentedControl}>
             <Pressable
               onPress={() => setLoggingType('timer')}
               style={[
@@ -882,7 +981,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 Manual Log
               </Text>
             </Pressable>
-          </View>
+          </View>}
 
           {/* Location Toggle: Office vs WFH */}
           <View style={styles.locationRow}>
@@ -924,7 +1023,29 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           </View>
 
           {/* Controls body */}
-          {loggingType === 'timer' ? (
+          {editingSessionId ? (
+            <View style={styles.manualInputs}>
+              {sessionsForDate.find((item) => item.id === editingSessionId)?.loggingMode === 'timer' ? (
+                <>
+                  <View style={styles.inputRow}>
+                    <Text style={styles.label}>In time (HH:mm):</Text>
+                    <TextInput keyboardType="numbers-and-punctuation" placeholder="09:00" value={inTime} onChangeText={setInTime} maxLength={5} style={styles.timeInput} />
+                  </View>
+                  <View style={styles.inputRow}>
+                    <Text style={styles.label}>Out time (HH:mm):</Text>
+                    <TextInput keyboardType="numbers-and-punctuation" placeholder="18:00" value={outTime} onChangeText={setOutTime} maxLength={5} style={styles.timeInput} />
+                  </View>
+                </>
+              ) : (
+                <View style={styles.inputRow}>
+                  <Text style={styles.label}>Hours worked (2 decimal):</Text>
+                  <TextInput keyboardType="numeric" value={manualHours} onChangeText={setManualHours} maxLength={5} style={styles.timeInput} />
+                </View>
+              )}
+              <Button disabled={actionLoading} label={actionLoading ? 'Saving...' : 'Save Changes'} onPress={handleSaveSessionEdit} size="sm" variant="primary" style={styles.fullBtn} />
+              <Button disabled={actionLoading} label="Cancel" onPress={() => setEditingSessionId(null)} size="sm" variant="outline" style={styles.fullBtn} />
+            </View>
+          ) : loggingType === 'timer' ? (
             <View style={styles.timerInputs}>
               <View style={styles.inputRow}>
                 <Text style={styles.label}>Start Time (optional):</Text>

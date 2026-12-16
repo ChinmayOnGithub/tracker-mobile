@@ -2,6 +2,12 @@ import * as SecureStore from 'expo-secure-store'
 import { config } from '@/config'
 import { dedupeRequest } from '@/utils/requestDeduper'
 import { measureAsync } from '@/utils/performance'
+import {
+  buildManualWorkSessionPayload,
+  buildStartWorkSessionPayload,
+  buildWorkSessionMutationPayload,
+  buildWorkSessionUpdatePayload,
+} from './workSessionPayloads'
 import type {
   ActivityLog,
   ActivityTemplate,
@@ -24,6 +30,19 @@ import type {
 } from './types'
 
 export const TOKEN_KEY = 'tracker.session.token'
+
+export function createWorkSessionRequestId(): string {
+  const cryptoApi = globalThis.crypto
+  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16)
+    return (char === 'x' ? random : (random & 0x3) | 0x8).toString(16)
+  })
+}
+
+function deviceTimeZone(): string {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' }
+}
 
 type SessionExpiredCallback = () => void
 
@@ -330,6 +349,7 @@ export const trackerApi = {
     if (date) params.append('date', date)
     if (startDate) params.append('startDate', startDate)
     if (endDate) params.append('endDate', endDate)
+    params.append('timeZone', deviceTimeZone())
     if (fresh) params.append('_t', String(Date.now()))
     const q = params.toString() ? `?${params.toString()}` : ''
     return performFetch<WorkSessionResponse>(
@@ -337,48 +357,56 @@ export const trackerApi = {
     )
   },
 
-  async startWorkSession(date: string, mode: 'office' | 'wfh' = 'office', inTime?: string) {
+  async startWorkSession(date: string, mode: 'office' | 'wfh', inTime: string | undefined, id: string) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
-      body: JSON.stringify({ action: 'start', date, mode, inTime }),
+      body: JSON.stringify(buildStartWorkSessionPayload({ id, date, mode, inTime, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
 
-  async pauseWorkSession(id: string) {
+  async pauseWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'pause' }),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'pause', expectedVersion })),
       retries: 0,
     })
   },
 
-  async resumeWorkSession(id: string) {
+  async resumeWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'resume' }),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'resume', expectedVersion })),
       retries: 0,
     })
   },
 
-  async finishWorkSession(id: string) {
+  async finishWorkSession(id: string, expectedVersion: number, finishedAt = new Date()) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'finish' }),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'finish', expectedVersion, finishedAt, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
 
-  async logManualWorkSession(date: string, mode: 'office' | 'wfh', durationMinutes: number) {
+  async logManualWorkSession(date: string, mode: 'office' | 'wfh', durationMinutes: number, id: string) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
-      body: JSON.stringify({ action: 'manual', date, mode, durationMinutes }),
+      body: JSON.stringify(buildManualWorkSessionPayload({ id, date, mode, durationMinutes })),
       retries: 0,
     })
   },
 
-  async deleteWorkSession(id: string) {
-    return performFetch<{ deleted: boolean }>(`/api/mobile/v1/work/session?id=${encodeURIComponent(id)}`, {
+  async updateWorkSession(id: string, input: { mode?: 'office' | 'wfh'; durationMinutes?: number; inTime?: string; outTime?: string }, expectedVersion: number) {
+    return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
+      method: 'PATCH',
+      body: JSON.stringify(buildWorkSessionUpdatePayload({ id, ...input, expectedVersion, timeZone: deviceTimeZone() })),
+      retries: 0,
+    })
+  },
+
+  async deleteWorkSession(id: string, expectedVersion: number) {
+    return performFetch<{ deleted: boolean }>(`/api/mobile/v1/work/session?id=${encodeURIComponent(id)}${expectedVersion ? `&expectedVersion=${expectedVersion}` : ''}`, {
       method: 'DELETE',
       retries: 0,
     })
