@@ -2,6 +2,12 @@ import * as SecureStore from 'expo-secure-store'
 import { config } from '@/config'
 import { dedupeRequest } from '@/utils/requestDeduper'
 import { measureAsync } from '@/utils/performance'
+import {
+  buildManualWorkSessionPayload,
+  buildStartWorkSessionPayload,
+  buildWorkSessionMutationPayload,
+  buildWorkSessionUpdatePayload,
+} from './workSessionPayloads'
 import type {
   ActivityLog,
   ActivityTemplate,
@@ -354,7 +360,7 @@ export const trackerApi = {
   async startWorkSession(date: string, mode: 'office' | 'wfh', inTime: string | undefined, id: string) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
-      body: JSON.stringify({ action: 'start', date, mode, inTime, id, timeZone: deviceTimeZone() }),
+      body: JSON.stringify(buildStartWorkSessionPayload({ id, date, mode, inTime, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
@@ -362,7 +368,7 @@ export const trackerApi = {
   async pauseWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'pause', expectedVersion }),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'pause', expectedVersion })),
       retries: 0,
     })
   },
@@ -370,7 +376,7 @@ export const trackerApi = {
   async resumeWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'resume', expectedVersion }),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'resume', expectedVersion })),
       retries: 0,
     })
   },
@@ -378,7 +384,7 @@ export const trackerApi = {
   async finishWorkSession(id: string, expectedVersion: number, finishedAt = new Date()) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'finish', expectedVersion, finishedAt: finishedAt.toISOString(), timeZone: deviceTimeZone() }),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'finish', expectedVersion, finishedAt, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
@@ -386,7 +392,7 @@ export const trackerApi = {
   async logManualWorkSession(date: string, mode: 'office' | 'wfh', durationMinutes: number, id: string) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
-      body: JSON.stringify({ action: 'manual', date, mode, durationMinutes, id }),
+      body: JSON.stringify(buildManualWorkSessionPayload({ id, date, mode, durationMinutes })),
       retries: 0,
     })
   },
@@ -394,7 +400,7 @@ export const trackerApi = {
   async updateWorkSession(id: string, input: { mode?: 'office' | 'wfh'; durationMinutes?: number; inTime?: string; outTime?: string }, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'update', ...input, expectedVersion, timeZone: deviceTimeZone() }),
+      body: JSON.stringify(buildWorkSessionUpdatePayload({ id, ...input, expectedVersion, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
