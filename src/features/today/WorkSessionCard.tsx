@@ -450,14 +450,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     void runWidgetAction()
   }, [widgetAction, widgetRequest, loading, actionLoading, weekData?.activeSession, session, today, workMode, loadData])
 
-  const handleClearSession = async (targetSessionId?: string) => {
-    const idToDelete = targetSessionId ?? session?.id
-    if (!idToDelete) return
+  const handleClearSession = async (target?: WorkSession) => {
+    const targetSession = target ?? session
+    if (!targetSession) return
     setActionLoading(true)
     setError(null)
     try {
-      await trackerApi.deleteWorkSession(idToDelete, (targetSessionId ? sessionsForDate.find((item) => item.id === targetSessionId) : session)?.version)
-      if (!targetSessionId || targetSessionId === session?.id) {
+      await trackerApi.deleteWorkSession(targetSession.id, targetSession.version)
+      if (!target || target.id === session?.id) {
         setSession(null)
         setElapsedSeconds(0)
       }
@@ -482,7 +482,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       `This will permanently delete this ${target.mode.toUpperCase()} work session (${hoursStr}) for ${date} and remove it from your calendar and weekly totals. This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete Permanently', style: 'destructive', onPress: () => void handleClearSession(target.id) },
+        { text: 'Delete Permanently', style: 'destructive', onPress: () => void handleClearSession(target) },
       ]
     )
   }
