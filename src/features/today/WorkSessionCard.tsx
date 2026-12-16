@@ -73,6 +73,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [workMode, setWorkMode] = useState<'office' | 'wfh'>('office')
   const [inTime, setInTime] = useState<string>('')
   const [manualHours, setManualHours] = useState<string>('8.00')
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
 
   const applyResponse = useCallback(
     (res: WorkSessionResponse, targetDate: string) => {
@@ -328,6 +329,41 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       appEvents.emit('calendar:changed')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to finish session')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleEditSession = (target: WorkSession) => {
+    setEditingSessionId(target.id)
+    setWorkMode(target.mode)
+    setManualHours((getStoredSessionSeconds(target) / 3600).toFixed(2))
+    setLoggingType('manual')
+  }
+
+  const handleSaveSessionEdit = async () => {
+    const target = sessionsForDate.find((item) => item.id === editingSessionId)
+    const hours = Number(manualHours)
+    if (!target) return
+    if (!Number.isFinite(hours) || hours < 0 || hours > 24) {
+      setError('Enter a valid duration between 0 and 24 hours')
+      return
+    }
+    setActionLoading(true)
+    setError(null)
+    try {
+      await trackerApi.updateWorkSession(target.id, {
+        mode: workMode,
+        durationMinutes: Math.round(hours * 60),
+      }, target.version)
+      setEditingSessionId(null)
+      invalidateWorkSessionCache()
+      await loadData(true)
+      appEvents.emit('work_session:changed')
+      appEvents.emit('calendar:changed')
+    } catch (err) {
+      await loadData(true)
+      setError(err instanceof Error ? err.message : 'Failed to update work session')
     } finally {
       setActionLoading(false)
     }
@@ -806,6 +842,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                       {formatHoursTwoDecimals(getStoredSessionSeconds(item) / 3600)}
                     </Text>
                     <Pressable
+                      accessibilityLabel={`Edit ${item.mode} session`}
+                      hitSlop={8}
+                      onPress={() => handleEditSession(item)}
+                      style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      <TrackerIcon name="edit-2" size="xs" color={colors.textMuted} />
+                    </Pressable>
+                    <Pressable
                       accessibilityLabel={`Remove ${item.mode} session`}
                       hitSlop={8}
                       onPress={() => confirmClearSession(item)}
@@ -818,6 +862,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               </View>
             ) : (
               <View style={styles.completedActionRow}>
+                <Button
+                  disabled={actionLoading}
+                  label="Edit"
+                  onPress={() => session && handleEditSession(session)}
+                  size="sm"
+                  variant="outline"
+                />
                 <Button
                   disabled={actionLoading}
                   label="Clear Presence"
@@ -841,11 +892,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       {(!session || !isRunning && !isPaused) && (
         <View style={styles.setupContainer}>
           <Text style={styles.controlsHeader}>
-            {isCompleted ? 'Log Additional Session / Hours' : 'Start or Log Work'}
+            {editingSessionId ? 'Edit Work Session' : isCompleted ? 'Log Additional Session / Hours' : 'Start or Log Work'}
           </Text>
 
           {/* Mode Switch: Timer vs Manual */}
-          <View style={styles.segmentedControl}>
+          {!editingSessionId && <View style={styles.segmentedControl}>
             <Pressable
               onPress={() => setLoggingType('timer')}
               style={[
@@ -889,7 +940,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 Manual Log
               </Text>
             </Pressable>
-          </View>
+          </View>}
 
           {/* Location Toggle: Office vs WFH */}
           <View style={styles.locationRow}>
@@ -931,7 +982,16 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           </View>
 
           {/* Controls body */}
-          {loggingType === 'timer' ? (
+          {editingSessionId ? (
+            <View style={styles.manualInputs}>
+              <View style={styles.inputRow}>
+                <Text style={styles.label}>Hours worked (2 decimal):</Text>
+                <TextInput keyboardType="numeric" value={manualHours} onChangeText={setManualHours} maxLength={5} style={styles.timeInput} />
+              </View>
+              <Button disabled={actionLoading} label={actionLoading ? 'Saving...' : 'Save Changes'} onPress={handleSaveSessionEdit} size="sm" variant="primary" style={styles.fullBtn} />
+              <Button disabled={actionLoading} label="Cancel" onPress={() => setEditingSessionId(null)} size="sm" variant="outline" style={styles.fullBtn} />
+            </View>
+          ) : loggingType === 'timer' ? (
             <View style={styles.timerInputs}>
               <View style={styles.inputRow}>
                 <Text style={styles.label}>Start Time (optional):</Text>
