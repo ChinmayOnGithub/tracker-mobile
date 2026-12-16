@@ -26,7 +26,8 @@ import type {
 export const TOKEN_KEY = 'tracker.session.token'
 
 export function createWorkSessionRequestId(): string {
-  // UUID-shaped client key lets the server deduplicate a retry after a lost response.
+  const cryptoApi = globalThis.crypto
+  if (cryptoApi?.randomUUID) return cryptoApi.randomUUID()
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
     const random = Math.floor(Math.random() * 16)
     return (char === 'x' ? random : (random & 0x3) | 0x8).toString(16)
@@ -374,10 +375,10 @@ export const trackerApi = {
     })
   },
 
-  async finishWorkSession(id: string, expectedVersion: number) {
+  async finishWorkSession(id: string, expectedVersion: number, finishedAt = new Date()) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'finish', expectedVersion, timeZone: deviceTimeZone() }),
+      body: JSON.stringify({ id, action: 'finish', expectedVersion, finishedAt: finishedAt.toISOString(), timeZone: deviceTimeZone() }),
       retries: 0,
     })
   },
