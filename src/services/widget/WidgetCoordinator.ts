@@ -104,6 +104,7 @@ export class WidgetCoordinator {
 
         workSession = {
           sessionId: primary?.id ?? null,
+          sessionVersion: primary?.version ?? null,
           isActive: primary?.status === 'ACTIVE',
           status: primary?.status ?? 'IDLE',
           mode: primary?.mode ?? null,
