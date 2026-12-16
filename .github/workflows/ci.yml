@@ -5,9 +5,14 @@ on:
     branches: [main]
   push:
     branches: [main, "fix/**"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: mobile-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -20,24 +25,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
-      - name: Install dependencies and reconcile the stale lockfile
+      - name: Install dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
-
-      - name: Commit resolved dependency lockfile
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet -- package-lock.json; then
-            git add package-lock.json
-            git commit -m "chore: sync mobile dependency lockfile"
-            git push
-          fi
 
       - name: Typecheck
         run: npm run typecheck
@@ -46,12 +39,34 @@ jobs:
         run: npm run lint
 
       - name: Unit tests
-        run: npm test
+        run: bun test
 
-      - name: Upload resolved lockfile for review
-        if: always()
-        uses: actions/upload-artifact@v4
+  android-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          name: resolved-package-lock
-          path: package-lock.json
-          if-no-files-found: error
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Assemble debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
