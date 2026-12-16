@@ -22,6 +22,7 @@ export interface WidgetTodayData {
 
 export interface WidgetWorkData {
   sessionId?: string | null
+  sessionVersion?: number | null
   isActive: boolean
   status?: 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'IDLE'
   mode?: 'office' | 'wfh' | null
@@ -120,6 +121,7 @@ export function sanitizeWidgetSnapshot(snapshot: WidgetSnapshot): WidgetSnapshot
   const sanitizedWork: WidgetWorkData | null = snapshot.work
     ? {
         sessionId: snapshot.work.sessionId ? String(snapshot.work.sessionId).slice(0, 128) : null,
+        sessionVersion: Number.isInteger(snapshot.work.sessionVersion) && (snapshot.work.sessionVersion ?? 0) > 0 ? snapshot.work.sessionVersion : null,
         isActive: Boolean(snapshot.work.isActive),
         status: snapshot.work.status ?? (snapshot.work.isActive ? 'ACTIVE' : 'IDLE'),
         mode: snapshot.work.mode === 'office' || snapshot.work.mode === 'wfh' ? snapshot.work.mode : null,
