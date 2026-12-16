@@ -7,7 +7,7 @@ on:
     branches: [main, "fix/**"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -27,6 +27,17 @@ jobs:
 
       - name: Install dependencies and reconcile the stale lockfile
         run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Commit resolved dependency lockfile
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- package-lock.json; then
+            git add package-lock.json
+            git commit -m "chore: sync mobile dependency lockfile"
+            git push
+          fi
 
       - name: Typecheck
         run: npm run typecheck
