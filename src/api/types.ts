@@ -53,7 +53,7 @@ export interface ActivityLog {
   note: string | null
   amount: number | null
   payload?: unknown
-  version?: number
+  version: number
   createdAt: string
   updatedAt: string
 }
@@ -96,6 +96,9 @@ export interface WorkSession {
   endedAt: string | null
   durationMinutes: number
   durationSeconds?: number
+  version?: number
+  inTime?: string | null
+  outTime?: string | null
   elapsedSeconds?: number
   loggingMode: 'timer' | 'manual'
   manualMinutes?: number
