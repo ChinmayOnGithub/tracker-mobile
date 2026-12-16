@@ -7,6 +7,7 @@ import {
   isWeekend,
   calculateSessionSeconds,
   calculateSessionHours,
+  calculateOptimisticFinishSeconds,
 } from '@/domain/work'
 
 describe('Domain Work Session State Machine', () => {
@@ -93,5 +94,35 @@ describe('Domain Work Session State Machine', () => {
     expect(seconds).toBe(45)
     expect(formatTimer(seconds)).toBe('00:00:45')
     expect(formatHoursTwoDecimals(calculateSessionHours(session))).toBe('0.01h')
+  })
+})
+
+describe('Optimistic work-session finish', () => {
+  it('freezes an active timer at the Finish tap using the last server value plus local elapsed time', () => {
+    const receivedAt = new Date('2026-12-17T10:00:00.000Z').getTime()
+    const finishedAt = new Date('2026-12-17T10:00:07.900Z').getTime()
+    expect(calculateOptimisticFinishSeconds({
+      status: 'ACTIVE',
+      startedAt: '2026-12-17T09:00:00.000Z',
+      elapsedSeconds: 3600,
+      durationSeconds: 0,
+    }, finishedAt, receivedAt)).toBe(3607)
+  })
+
+  it('does not add running time to a paused session', () => {
+    expect(calculateOptimisticFinishSeconds({
+      status: 'PAUSED',
+      startedAt: null,
+      elapsedSeconds: 1800,
+      durationSeconds: 1800,
+    }, 20000, 10000)).toBe(1800)
+  })
+
+  it('never subtracts time when the local finish timestamp is earlier than the last receipt', () => {
+    expect(calculateOptimisticFinishSeconds({
+      status: 'ACTIVE',
+      startedAt: '2026-12-17T09:00:00.000Z',
+      elapsedSeconds: 3600,
+    }, 9000, 10000)).toBe(3600)
   })
 })
