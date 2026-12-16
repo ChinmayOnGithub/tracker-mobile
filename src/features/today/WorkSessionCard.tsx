@@ -72,6 +72,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [loggingType, setLoggingType] = useState<'timer' | 'manual'>('timer')
   const [workMode, setWorkMode] = useState<'office' | 'wfh'>('office')
   const [inTime, setInTime] = useState<string>('')
+  const [outTime, setOutTime] = useState<string>('')
   const [manualHours, setManualHours] = useState<string>('8.00')
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
 
@@ -340,6 +341,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const handleEditSession = (target: WorkSession) => {
     setEditingSessionId(target.id)
     setWorkMode(target.mode)
+    setInTime(target.inTime ?? '')
+    setOutTime(target.outTime ?? '')
     setManualHours((getStoredSessionSeconds(target) / 3600).toFixed(2))
     setLoggingType('manual')
   }
@@ -355,10 +358,22 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      await trackerApi.updateWorkSession(target.id, {
-        mode: workMode,
-        durationMinutes: Math.round(hours * 60),
-      }, target.version)
+      if (target.loggingMode === 'timer') {
+        if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(inTime) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(outTime)) {
+          setError('Enter both in and out times in HH:mm format')
+          return
+        }
+        await trackerApi.updateWorkSession(target.id, {
+          mode: workMode,
+          inTime,
+          outTime,
+        }, target.version)
+      } else {
+        await trackerApi.updateWorkSession(target.id, {
+          mode: workMode,
+          durationMinutes: Math.round(hours * 60),
+        }, target.version)
+      }
       setEditingSessionId(null)
       invalidateWorkSessionCache()
       await loadData(true)
@@ -988,10 +1003,23 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           {/* Controls body */}
           {editingSessionId ? (
             <View style={styles.manualInputs}>
-              <View style={styles.inputRow}>
-                <Text style={styles.label}>Hours worked (2 decimal):</Text>
-                <TextInput keyboardType="numeric" value={manualHours} onChangeText={setManualHours} maxLength={5} style={styles.timeInput} />
-              </View>
+              {sessionsForDate.find((item) => item.id === editingSessionId)?.loggingMode === 'timer' ? (
+                <>
+                  <View style={styles.inputRow}>
+                    <Text style={styles.label}>In time (HH:mm):</Text>
+                    <TextInput keyboardType="numbers-and-punctuation" placeholder="09:00" value={inTime} onChangeText={setInTime} maxLength={5} style={styles.timeInput} />
+                  </View>
+                  <View style={styles.inputRow}>
+                    <Text style={styles.label}>Out time (HH:mm):</Text>
+                    <TextInput keyboardType="numbers-and-punctuation" placeholder="18:00" value={outTime} onChangeText={setOutTime} maxLength={5} style={styles.timeInput} />
+                  </View>
+                </>
+              ) : (
+                <View style={styles.inputRow}>
+                  <Text style={styles.label}>Hours worked (2 decimal):</Text>
+                  <TextInput keyboardType="numeric" value={manualHours} onChangeText={setManualHours} maxLength={5} style={styles.timeInput} />
+                </View>
+              )}
               <Button disabled={actionLoading} label={actionLoading ? 'Saving...' : 'Save Changes'} onPress={handleSaveSessionEdit} size="sm" variant="primary" style={styles.fullBtn} />
               <Button disabled={actionLoading} label="Cancel" onPress={() => setEditingSessionId(null)} size="sm" variant="outline" style={styles.fullBtn} />
             </View>
