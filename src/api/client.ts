@@ -350,7 +350,7 @@ export const trackerApi = {
     )
   },
 
-  async startWorkSession(date: string, mode: 'office' | 'wfh' = 'office', inTime: string | undefined, id: string) {
+  async startWorkSession(date: string, mode: 'office' | 'wfh', inTime: string | undefined, id: string) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
       body: JSON.stringify({ action: 'start', date, mode, inTime, id, timeZone: deviceTimeZone() }),
@@ -366,7 +366,7 @@ export const trackerApi = {
     })
   },
 
-  async resumeWorkSession(id: string, expectedVersion?: number) {
+  async resumeWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
       body: JSON.stringify({ id, action: 'resume', expectedVersion }),
@@ -374,7 +374,7 @@ export const trackerApi = {
     })
   },
 
-  async finishWorkSession(id: string, expectedVersion?: number) {
+  async finishWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
       body: JSON.stringify({ id, action: 'finish', expectedVersion, timeZone: deviceTimeZone() }),
@@ -390,7 +390,7 @@ export const trackerApi = {
     })
   },
 
-  async updateWorkSession(id: string, input: { mode?: 'office' | 'wfh'; durationMinutes?: number; inTime?: string; outTime?: string }, expectedVersion?: number) {
+  async updateWorkSession(id: string, input: { mode?: 'office' | 'wfh'; durationMinutes?: number; inTime?: string; outTime?: string }, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
       body: JSON.stringify({ id, action: 'update', ...input, expectedVersion, timeZone: deviceTimeZone() }),
@@ -398,7 +398,7 @@ export const trackerApi = {
     })
   },
 
-  async deleteWorkSession(id: string, expectedVersion?: number) {
+  async deleteWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ deleted: boolean }>(`/api/mobile/v1/work/session?id=${encodeURIComponent(id)}${expectedVersion ? `&expectedVersion=${expectedVersion}` : ''}`, {
       method: 'DELETE',
       retries: 0,
