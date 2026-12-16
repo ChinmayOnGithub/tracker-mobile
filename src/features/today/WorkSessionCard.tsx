@@ -60,7 +60,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [session, setSession] = useState<WorkSession | null>(null)
   const [sessionsForDate, setSessionsForDate] = useState<WorkSession[]>([])
   const [weekData, setWeekData] = useState<WorkSessionResponse | null>(null)
-  const [fetchedAtMs, setFetchedAtMs] = useState<number>(() => Date.now())
+  const [fetchedAtMs, setFetchedAtMs] = useState<number>(() => performance.now())
   const [tickDeltaSec, setTickDeltaSec] = useState<number>(0)
   const [loading, setLoading] = useState(true)
   const [isDateLoading, setIsDateLoading] = useState(false)
@@ -80,7 +80,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const applyResponse = useCallback(
     (res: WorkSessionResponse, targetDate: string) => {
       // Record local monotonic receipt time so 1s display interpolation is immune to server/device clock skew
-      setFetchedAtMs(Date.now())
+      setFetchedAtMs(performance.now())
       setTickDeltaSec(0)
       setWeekData(res)
 
@@ -193,7 +193,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     const serverBaseElapsedSec = session ? getStoredSessionSeconds(session) : 0
 
     const updateTick = () => {
-      const deltaSec = Math.max(0, Math.floor((Date.now() - fetchedAtMs) / 1000))
+      const deltaSec = Math.max(0, Math.floor((performance.now() - fetchedAtMs) / 1000))
       setTickDeltaSec(deltaSec)
       if (hasRunningSelectedSession) {
         setElapsedSeconds(serverBaseElapsedSec + deltaSec)
@@ -318,8 +318,9 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const handleFinish = async () => {
     if (!session || actionLoading) return
     const finishedAt = new Date()
+    const finishedAtMonotonicMs = performance.now()
     const previousSession = session
-    const finalElapsed = calculateOptimisticFinishSeconds(session, finishedAt.getTime(), fetchedAtMs)
+    const finalElapsed = calculateOptimisticFinishSeconds(session, finishedAtMonotonicMs, fetchedAtMs)
     const optimisticSession: WorkSession = {
       ...session,
       status: 'COMPLETED',
