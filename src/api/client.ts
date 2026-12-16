@@ -390,6 +390,14 @@ export const trackerApi = {
     })
   },
 
+  async updateWorkSession(id: string, input: { mode?: 'office' | 'wfh'; durationMinutes?: number }, expectedVersion?: number) {
+    return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
+      method: 'PATCH',
+      body: JSON.stringify({ id, action: 'update', ...input, expectedVersion }),
+      retries: 0,
+    })
+  },
+
   async deleteWorkSession(id: string, expectedVersion?: number) {
     return performFetch<{ deleted: boolean }>(`/api/mobile/v1/work/session?id=${encodeURIComponent(id)}${expectedVersion ? `&expectedVersion=${expectedVersion}` : ''}`, {
       method: 'DELETE',
