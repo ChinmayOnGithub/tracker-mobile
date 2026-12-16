@@ -350,7 +350,7 @@ export const trackerApi = {
     )
   },
 
-  async startWorkSession(date: string, mode: 'office' | 'wfh' = 'office', inTime?: string, id?: string) {
+  async startWorkSession(date: string, mode: 'office' | 'wfh' = 'office', inTime: string | undefined, id: string) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
       body: JSON.stringify({ action: 'start', date, mode, inTime, id, timeZone: deviceTimeZone() }),
@@ -358,7 +358,7 @@ export const trackerApi = {
     })
   },
 
-  async pauseWorkSession(id: string, expectedVersion?: number) {
+  async pauseWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
       body: JSON.stringify({ id, action: 'pause', expectedVersion }),
@@ -382,7 +382,7 @@ export const trackerApi = {
     })
   },
 
-  async logManualWorkSession(date: string, mode: 'office' | 'wfh', durationMinutes: number, id?: string) {
+  async logManualWorkSession(date: string, mode: 'office' | 'wfh', durationMinutes: number, id: string) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
       body: JSON.stringify({ action: 'manual', date, mode, durationMinutes, id }),
