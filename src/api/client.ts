@@ -390,10 +390,10 @@ export const trackerApi = {
     })
   },
 
-  async updateWorkSession(id: string, input: { mode?: 'office' | 'wfh'; durationMinutes?: number }, expectedVersion?: number) {
+  async updateWorkSession(id: string, input: { mode?: 'office' | 'wfh'; durationMinutes?: number; inTime?: string; outTime?: string }, expectedVersion?: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify({ id, action: 'update', ...input, expectedVersion }),
+      body: JSON.stringify({ id, action: 'update', ...input, expectedVersion, timeZone: deviceTimeZone() }),
       retries: 0,
     })
   },
