@@ -54,8 +54,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const { widgetAction, widgetRequest } = useLocalSearchParams<{ widgetAction?: string; widgetRequest?: string }>()
   const today = todayYmd()
   const processedWidgetActionRef = useRef<string | null>(null)
-  const startRequestIdRef = useRef<string | null>(null)
-  const manualRequestIdRef = useRef<string | null>(null)
+  const startRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
+  const manualRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
 
   const [session, setSession] = useState<WorkSession | null>(null)
   const [sessionsForDate, setSessionsForDate] = useState<WorkSession[]>([])
@@ -230,7 +230,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      const requestId = startRequestIdRef.current ?? (startRequestIdRef.current = createWorkSessionRequestId())
+      const fingerprint = JSON.stringify([date, workMode, inTime.trim() || null])
+      const requestId = startRequestIdRef.current?.fingerprint === fingerprint
+        ? startRequestIdRef.current.id
+        : createWorkSessionRequestId()
+      startRequestIdRef.current = { fingerprint, id: requestId }
       const res = await trackerApi.startWorkSession(
         date,
         workMode,
@@ -262,7 +266,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setError(null)
     try {
       const durationMinutes = Math.round(hours * 60)
-      const requestId = manualRequestIdRef.current ?? (manualRequestIdRef.current = createWorkSessionRequestId())
+      const fingerprint = JSON.stringify([date, workMode, durationMinutes])
+      const requestId = manualRequestIdRef.current?.fingerprint === fingerprint
+        ? manualRequestIdRef.current.id
+        : createWorkSessionRequestId()
+      manualRequestIdRef.current = { fingerprint, id: requestId }
       const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes, requestId)
       manualRequestIdRef.current = null
       setSession(res.session)
