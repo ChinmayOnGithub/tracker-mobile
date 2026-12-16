@@ -13,7 +13,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Card } from '@/components/Card'
 import { Button } from '@/components/Button'
 import { TrackerIcon } from '@/components/TrackerIcon'
-import { trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
+import { createWorkSessionRequestId, trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
 import {
   formatHoursTwoDecimals,
   formatTimer,
@@ -53,6 +53,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const { widgetAction, widgetRequest } = useLocalSearchParams<{ widgetAction?: string; widgetRequest?: string }>()
   const today = todayYmd()
   const processedWidgetActionRef = useRef<string | null>(null)
+  const startRequestIdRef = useRef<string | null>(null)
+  const manualRequestIdRef = useRef<string | null>(null)
 
   const [session, setSession] = useState<WorkSession | null>(null)
   const [sessionsForDate, setSessionsForDate] = useState<WorkSession[]>([])
@@ -230,11 +232,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
+      const requestId = startRequestIdRef.current ?? (startRequestIdRef.current = createWorkSessionRequestId())
       const res = await trackerApi.startWorkSession(
         date,
         workMode,
-        inTime.trim() || undefined
+        inTime.trim() || undefined,
+        requestId
       )
+      startRequestIdRef.current = null
       setSession(res.session)
       setInTime('')
       invalidateWorkSessionCache()
@@ -259,7 +264,9 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setError(null)
     try {
       const durationMinutes = Math.round(hours * 60)
-      const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes)
+      const requestId = manualRequestIdRef.current ?? (manualRequestIdRef.current = createWorkSessionRequestId())
+      const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes, requestId)
+      manualRequestIdRef.current = null
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
@@ -277,7 +284,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      const res = await trackerApi.pauseWorkSession(session.id)
+      const res = await trackerApi.pauseWorkSession(session.id, session.version)
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
@@ -295,7 +302,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      const res = await trackerApi.resumeWorkSession(session.id)
+      const res = await trackerApi.resumeWorkSession(session.id, session.version)
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
@@ -313,7 +320,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      const res = await trackerApi.finishWorkSession(session.id)
+      const res = await trackerApi.finishWorkSession(session.id, session.version)
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
@@ -358,15 +365,15 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           await trackerApi.startWorkSession(today, workMode)
         } else if (action === 'pause') {
           if (!target || target.status !== 'ACTIVE') throw new Error('There is no running work session to pause.')
-          await trackerApi.pauseWorkSession(target.id)
+          await trackerApi.pauseWorkSession(target.id, target.version)
         } else if (action === 'resume') {
           if (!target || target.status !== 'PAUSED') throw new Error('There is no paused work session to resume.')
-          await trackerApi.resumeWorkSession(target.id)
+          await trackerApi.resumeWorkSession(target.id, target.version)
         } else if (action === 'finish' || action === 'stop') {
           if (!target || (target.status !== 'ACTIVE' && target.status !== 'PAUSED')) {
             throw new Error('There is no open work session to finish.')
           }
-          await trackerApi.finishWorkSession(target.id)
+          await trackerApi.finishWorkSession(target.id, target.version)
         } else {
           return
         }
@@ -395,7 +402,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      await trackerApi.deleteWorkSession(idToDelete)
+      await trackerApi.deleteWorkSession(idToDelete, (targetSessionId ? sessionsForDate.find((item) => item.id === targetSessionId) : session)?.version)
       if (!targetSessionId || targetSessionId === session?.id) {
         setSession(null)
         setElapsedSeconds(0)
