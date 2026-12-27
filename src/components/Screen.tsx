@@ -83,6 +83,7 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     padding: spacing.md,
+    paddingBottom: spacing.xl + 16,
     gap: spacing.md,
   },
 })

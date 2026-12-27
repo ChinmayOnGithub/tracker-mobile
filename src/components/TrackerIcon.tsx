@@ -12,6 +12,7 @@ import {
   Brain,
   Briefcase,
   Calendar,
+  CalendarX,
   Car,
   Check,
   CheckSquare,
@@ -42,6 +43,7 @@ import {
   Link as LinkIcon,
   Lock,
   LogOut,
+  Menu,
   Moon,
   MoreHorizontal,
   Music,
@@ -168,6 +170,7 @@ export type KnownTrackerIconName =
   | 'alert-triangle'
   | 'book-open'
   | 'briefcase'
+  | 'calendar-x'
   | 'check'
   | 'chevron-left'
   | 'chevron-right'
@@ -188,6 +191,7 @@ export type KnownTrackerIconName =
   | 'link'
   | 'lock'
   | 'logout'
+  | 'menu'
   | 'more-horizontal'
   | 'notes'
   | 'pencil'
@@ -231,6 +235,7 @@ const ICON_REGISTRY: Record<string, IconComponentType> = {
   brain: Brain,
   briefcase: Briefcase,
   calendar: Calendar,
+  calendarx: CalendarX,
   car: Car,
   checksquare: CheckSquare,
   coffee: Coffee,
@@ -290,6 +295,7 @@ const ICON_REGISTRY: Record<string, IconComponentType> = {
   link: LinkIcon,
   lock: Lock,
   logout: LogOut,
+  menu: Menu,
   morehorizontal: MoreHorizontal,
   notes: FileText,
   pencil: Pencil,
