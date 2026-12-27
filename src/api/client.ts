@@ -552,7 +552,7 @@ export const trackerApi = {
     })
   },
 
-  async getCalendarMonth(month?: string, timezone?: string) {
+  async getCalendarMonth(month?: string, timezone = deviceTimeZone()) {
     const params = new URLSearchParams()
     if (month) params.set('month', month)
     if (timezone) params.set('timezone', timezone)
@@ -562,7 +562,7 @@ export const trackerApi = {
     )
   },
 
-  async getCalendarWeek(startDate: string, timezone?: string) {
+  async getCalendarWeek(startDate: string, timezone = deviceTimeZone()) {
     const params = new URLSearchParams({ startDate })
     if (timezone) params.set('timezone', timezone)
     return performFetch<{ week: CalendarWeekDTO }>(
