@@ -41,6 +41,22 @@ interface WorkSessionCardProps {
   onSelectDate?: (date: string) => void
 }
 
+function to24hClock(value: string, format: '12h' | '24h'): string | null {
+  const input = value.trim()
+  if (format === '24h') return /^([01]\d|2[0-3]):[0-5]\d$/.test(input) ? input : null
+  const match = input.match(/^(0?[1-9]|1[0-2]):([0-5]\d)\s*(AM|PM)$/i)
+  if (!match) return null
+  const hour = (Number(match[1]) % 12) + (match[3].toUpperCase() === 'PM' ? 12 : 0)
+  return String(hour).padStart(2, '0') + ':' + match[2]
+}
+function from24hClock(value: string | null | undefined, format: '12h' | '24h'): string {
+  if (!value || format === '24h') return value || ''
+  const match = value.match(/^([01]\d|2[0-3]):([0-5]\d)$/)
+  if (!match) return value
+  const hour = Number(match[1])
+  return String(hour % 12 || 12) + ':' + match[2] + ' ' + (hour >= 12 ? 'PM' : 'AM')
+}
+
 function formatClockTimestamp(value: string | null | undefined, format: '12h' | '24h'): string {
   if (!value) return ''
   const date = new Date(value)
@@ -385,8 +401,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const handleEditSession = (target: WorkSession) => {
     setEditingSessionId(target.id)
     setWorkMode(target.mode)
-    setInTime(target.inTime ?? '')
-    setOutTime(target.outTime ?? '')
+    setInTime(from24hClock(target.inTime, timeFormat))
+    setOutTime(from24hClock(target.outTime, timeFormat))
     setManualHours((getStoredSessionSeconds(target) / 3600).toFixed(2))
     setLoggingType('manual')
   }
@@ -397,11 +413,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
     setError(null)
     if (target.loggingMode === 'timer') {
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(inTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(outTime)) {
-        setError('Enter both in and out times in HH:mm format')
+      const normalizedInTime = to24hClock(inTime, timeFormat)
+      const normalizedOutTime = to24hClock(outTime, timeFormat)
+      if (!normalizedInTime || !normalizedOutTime) {
+        setError(timeFormat === '12h' ? 'Enter valid times, e.g. 9:30 AM' : 'Enter both in and out times in HH:mm format')
         return
       }
-      if (outTime <= inTime) {
+      if (normalizedOutTime <= normalizedInTime) {
         setError('Out time must be later than in time on the same day')
         return
       }
@@ -418,8 +436,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       if (target.loggingMode === 'timer') {
         await trackerApi.updateWorkSession(target.id, {
           mode: workMode,
-          inTime,
-          outTime,
+          inTime: to24hClock(inTime, timeFormat)!,
+          outTime: to24hClock(outTime, timeFormat)!,
         }, target.version)
       } else {
         const hours = Number(manualHours)
@@ -1062,11 +1080,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 <>
                   <View style={styles.inputRow}>
                     <Text style={styles.label}>In time (HH:mm):</Text>
-                    <TextInput keyboardType="numbers-and-punctuation" placeholder="09:00" value={inTime} onChangeText={setInTime} maxLength={5} style={styles.timeInput} />
+                    <TextInput keyboardType="numbers-and-punctuation" placeholder={timeFormat === '12h' ? '9:00 AM' : '09:00'} value={inTime} onChangeText={setInTime} maxLength={timeFormat === '12h' ? 8 : 5} style={styles.timeInput} />
                   </View>
                   <View style={styles.inputRow}>
                     <Text style={styles.label}>Out time (HH:mm):</Text>
-                    <TextInput keyboardType="numbers-and-punctuation" placeholder="18:00" value={outTime} onChangeText={setOutTime} maxLength={5} style={styles.timeInput} />
+                    <TextInput keyboardType="numbers-and-punctuation" placeholder={timeFormat === '12h' ? '6:00 PM' : '18:00'} value={outTime} onChangeText={setOutTime} maxLength={5} style={styles.timeInput} />
                   </View>
                 </>
               ) : (
