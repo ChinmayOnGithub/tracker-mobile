@@ -368,7 +368,7 @@ export const trackerApi = {
   async pauseWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'pause', expectedVersion })),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'pause', expectedVersion, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
@@ -376,7 +376,7 @@ export const trackerApi = {
   async resumeWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'resume', expectedVersion })),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'resume', expectedVersion, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
