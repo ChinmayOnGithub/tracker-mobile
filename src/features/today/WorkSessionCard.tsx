@@ -114,6 +114,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [outTime, setOutTime] = useState<string>('')
   const [manualHours, setManualHours] = useState<string>('8.00')
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
+  const [showSessionDetails, setShowSessionDetails] = useState(false)
 
   const applyResponse = useCallback(
     (res: WorkSessionResponse, targetDate: string) => {
@@ -916,6 +917,18 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 ? `${sessionsForDate.length} sessions recorded for ${date}`
                 : `Recorded for ${date}${session?.inTime || session?.startedAt ? ' • ' + from24hClock(session.inTime || (session.startedAt ? new Date(session.startedAt).toTimeString().slice(0, 5) : ''), timeFormat) + ' – ' + from24hClock(session.outTime || (session.endedAt ? new Date(session.endedAt).toTimeString().slice(0, 5) : ''), timeFormat) : ''}`}
             </Text>
+            {sessionsForDate.length === 1 ? (
+              <Pressable onPress={() => setShowSessionDetails((value) => !value)} accessibilityRole="button">
+                <Text style={[styles.completedDetails, { color: colors.primary }]}>
+                  {showSessionDetails ? 'Hide session details' : 'View session details'}
+                </Text>
+              </Pressable>
+            ) : null}
+            {showSessionDetails && sessionsForDate.length === 1 && session ? (
+              <Text style={styles.completedDetails}>
+                Added using: {session.loggingMode === 'manual' ? 'Manual entry' : 'Timer'}
+              </Text>
+            ) : null}
 
             {sessionsForDate.length > 1 ? (
               <View style={{ width: '100%', gap: spacing.xs, marginTop: spacing.xs }}>
