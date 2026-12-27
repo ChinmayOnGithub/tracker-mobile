@@ -20,6 +20,7 @@ const RECURRENCE_OPTIONS: CreateTemplateInput['recurrenceType'][] = [
   'daily',
   'weekly',
   'monthly',
+  'yearly',
   'custom',
 ]
 const PRIORITY_OPTIONS = ['LOW', 'NORMAL', 'HIGH', 'CRITICAL']
@@ -35,6 +36,7 @@ export interface ActivityFormData {
   priority: string
   icon?: string
   notes?: string | null
+  amount?: number | null
 }
 
 interface ActivityFormModalProps {
@@ -64,6 +66,7 @@ export function ActivityFormModal({
   const [formPriority, setFormPriority] = useState<string>('NORMAL')
   const [formIcon, setFormIcon] = useState<string>('activity')
   const [formNotes, setFormNotes] = useState<string>('')
+  const [formAmount, setFormAmount] = useState<string>('')
   const [validationError, setValidationError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -79,6 +82,11 @@ export function ActivityFormModal({
       )
       setFormIcon(initialData.icon || 'activity')
       setFormNotes(initialData.notes || '')
+      setFormAmount(
+        typeof initialData.amount === 'number' && Number.isFinite(initialData.amount)
+          ? String(initialData.amount)
+          : ''
+      )
     } else if (starterData) {
       setFormName(starterData.name)
       setFormCategory(starterData.category)
@@ -87,6 +95,7 @@ export function ActivityFormModal({
       setFormPriority('NORMAL')
       setFormIcon(starterData.icon)
       setFormNotes(starterData.notes || '')
+      setFormAmount('')
     } else {
       setFormName('')
       setFormCategory('work')
@@ -95,6 +104,7 @@ export function ActivityFormModal({
       setFormPriority('NORMAL')
       setFormIcon('activity')
       setFormNotes('')
+      setFormAmount('')
     }
     setValidationError(null)
   }, [initialData, starterData, visible])
@@ -110,6 +120,16 @@ export function ActivityFormModal({
       setValidationError('Activity name is required.')
       return
     }
+    const trimmedAmount = formAmount.trim()
+    let parsedAmount: number | null = null
+    if (trimmedAmount.length > 0) {
+      const numeric = Number(trimmedAmount)
+      if (!Number.isFinite(numeric) || numeric < 0) {
+        setValidationError('Default amount must be a valid non-negative number.')
+        return
+      }
+      parsedAmount = numeric
+    }
     setValidationError(null)
 
     await onSubmit({
@@ -121,6 +141,7 @@ export function ActivityFormModal({
       priority: formPriority,
       icon: formIcon,
       notes: formNotes.trim() || null,
+      amount: parsedAmount,
     })
   }
 
@@ -253,6 +274,14 @@ export function ActivityFormModal({
               placeholder="e.g. 3 sets of 10 reps"
               value={formNotes}
               onChangeText={setFormNotes}
+            />
+
+            <Text style={[styles.label, { color: colors.text }]}>Default Amount (Optional)</Text>
+            <Input
+              placeholder="e.g. 500 for finance or unit target"
+              value={formAmount}
+              onChangeText={setFormAmount}
+              keyboardType="decimal-pad"
             />
 
             <Text style={[styles.label, { color: colors.text }]}>Accent Color</Text>

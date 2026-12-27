@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'expo-router'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSQLiteContext } from 'expo-sqlite'
-import { SearchRepository, type SearchResult } from '@/db/repository'
+import { SearchRepository } from '@/db/repository'
+import { searchStaticCatalog, type UnifiedSearchResult } from './search-catalog'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { radius, spacing, typography } from '@/theme/tokens'
@@ -14,6 +15,10 @@ const SEARCH_DEBOUNCE_MS = 150
 
 function getEntityIcon(type: string) {
   switch (type) {
+    case 'module':
+      return 'sparkles'
+    case 'setting':
+      return 'settings'
     case 'activity_template':
       return 'activity'
     case 'activity_log':
@@ -32,7 +37,7 @@ function getEntityIcon(type: string) {
   }
 }
 
-const SearchRow = memo(function SearchRow({ item, onPress }: { item: SearchResult; onPress: (item: SearchResult) => void }) {
+const SearchRow = memo(function SearchRow({ item, onPress }: { item: UnifiedSearchResult; onPress: (item: UnifiedSearchResult) => void }) {
   const { colors } = useTheme()
   const iconName = getEntityIcon(item.entityType)
 
@@ -65,13 +70,17 @@ export function SearchScreen() {
   const db = useSQLiteContext()
   const { colors } = useTheme()
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<SearchResult[]>([])
+  const [results, setResults] = useState<UnifiedSearchResult[]>([])
   const [searching, setSearching] = useState(false)
   const requestId = useRef(0)
   const repository = useMemo(() => new SearchRepository(db), [db])
   const router = useRouter()
 
-  const handleResultPress = useCallback((item: SearchResult) => {
+  const handleResultPress = useCallback((item: UnifiedSearchResult) => {
+    if (item.entityType === 'module' || item.entityType === 'setting') {
+      router.push(item.entityId as never)
+      return
+    }
     switch (item.entityType) {
       case 'activity_template':
         router.push('/(app)/activities')
@@ -109,7 +118,7 @@ export function SearchScreen() {
 
     const id = ++requestId.current
     const cacheKey = `search:${trimmed.toLocaleLowerCase()}`
-    const cached = fastCache.peek<SearchResult[]>(cacheKey)
+    const cached = fastCache.peek<UnifiedSearchResult[]>(cacheKey)
 
     if (cached) {
       setResults(cached)
@@ -119,15 +128,20 @@ export function SearchScreen() {
     }
 
     const timer = setTimeout(() => {
-      void measureAsync('search:local', () => repository.search(trimmed, 50)).then((next) => {
+      const staticMatches = searchStaticCatalog(trimmed)
+      void measureAsync('search:local', () => repository.search(trimmed, 50)).then((localMatches) => {
         if (id !== requestId.current) return
+        const next = [...staticMatches, ...localMatches]
         fastCache.set(cacheKey, next, 30_000)
         setResults(next)
         setSearching(false)
       }).catch(() => {
         if (id === requestId.current) {
-          // Preserve a valid cached result when a refresh fails.
-          if (!cached) setResults([])
+          if (staticMatches.length > 0) {
+            setResults(staticMatches)
+          } else if (!cached) {
+            setResults([])
+          }
           setSearching(false)
         }
       })
@@ -137,7 +151,7 @@ export function SearchScreen() {
   }, [query, repository])
 
   const renderItem = useCallback(
-    ({ item }: { item: SearchResult }) => (
+    ({ item }: { item: UnifiedSearchResult }) => (
       <SearchRow item={item} onPress={handleResultPress} />
     ),
     [handleResultPress]

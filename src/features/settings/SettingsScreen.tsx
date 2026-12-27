@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native'
 import { router, useFocusEffect } from 'expo-router'
+import * as SecureStore from 'expo-secure-store'
 import { useSQLiteContext } from 'expo-sqlite'
 import { trackerApi } from '@/api/client'
 import type { SettingsPatch, TrackerMobileSettings } from '@/api/types'
@@ -115,6 +116,8 @@ export function SettingsScreen() {
   const [syncingCalendar, setSyncingCalendar] = useState<boolean>(false)
   const [leaveModalVisible, setLeaveModalVisible] = useState<boolean>(false)
   const [resettingOnboarding, setResettingOnboarding] = useState<boolean>(false)
+  const [defaultCalendarView, setDefaultCalendarView] = useState<'month' | 'week' | 'day'>('month')
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(true)
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -543,6 +546,71 @@ export function SettingsScreen() {
         </View>
       </Card>
 
+      {/* Calendar & Notifications Card */}
+      <Card style={styles.card}>
+        <View style={styles.iconHeadingWrap}>
+          <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
+            <TrackerIcon name="calendar" size="sm" color={colors.primary} />
+          </View>
+          <View style={styles.copyWrap}>
+            <Text style={[styles.cardHeading, { color: colors.text }]}>Calendar & Notifications</Text>
+            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
+              Default calendar view and deadline reminder preferences.
+            </Text>
+          </View>
+        </View>
+
+        <Text style={[styles.subLabel, { color: colors.textMuted }]}>DEFAULT CALENDAR VIEW</Text>
+        <View style={styles.row}>
+          {(['month', 'week', 'day'] as const).map((view) => {
+            const active = defaultCalendarView === view
+            return (
+              <TouchableOpacity
+                key={view}
+                onPress={() => {
+                  setDefaultCalendarView(view)
+                  void SecureStore.setItemAsync('tracker.calendar.defaultView', view)
+                }}
+                style={[
+                  styles.chip,
+                  { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={`Default calendar view ${view}`}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: colors.textMuted },
+                    active && { color: colors.white, fontWeight: '700' },
+                  ]}
+                >
+                  {view.charAt(0).toUpperCase() + view.slice(1)}
+                </Text>
+              </TouchableOpacity>
+            )
+          })}
+        </View>
+
+        <View style={[styles.rowBetween, { marginTop: spacing.xs }]}>
+          <View style={styles.copyWrap}>
+            <Text style={[styles.label, { color: colors.text }]}>Reminders & Alerts</Text>
+            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
+              Notify on upcoming deadlines and work sessions
+            </Text>
+          </View>
+          <Switch
+            value={notificationsEnabled}
+            onValueChange={(next) => {
+              setNotificationsEnabled(next)
+              void SecureStore.setItemAsync('tracker.notifications.enabled', String(next))
+            }}
+            trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
+          />
+        </View>
+      </Card>
+
       {/* Time Off Card */}
       <Card style={styles.card}>
         <View style={styles.rowBetween}>
@@ -639,7 +707,20 @@ export function SettingsScreen() {
 
       {/* Offline Architecture Info */}
       <Card style={styles.card}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Offline & Local Storage</Text>
+        <View style={styles.rowBetween}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Offline & Local Storage</Text>
+          <Button
+            label="Clear Cache"
+            variant="outline"
+            size="sm"
+            onPress={() => {
+              fastCache.clear()
+              void refresh(true)
+              Alert.alert('Cache Cleared', 'In-memory cache cleared and synced with server.')
+            }}
+            accessibilityLabel="Clear local in-memory cache"
+          />
+        </View>
         <Text style={[styles.body, { color: colors.textMuted }]}>
           The mobile client caches activities, calendar events, work sessions, journal entries,
           notes, and settings locally in SQLite for rapid offline viewing. Auth tokens and theme

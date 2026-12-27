@@ -58,4 +58,10 @@ describe('API Client', () => {
     expect(typeof trackerApi.batchBinAction).toBe('function')
     expect(typeof trackerApi.getBilling).toBe('function')
   })
+
+  it('exposes activity template archive and full activity history report endpoints', () => {
+    expect(typeof trackerApi.getTemplates).toBe('function')
+    expect(typeof trackerApi.updateTemplate).toBe('function')
+    expect(typeof trackerApi.getActivityReportLogs).toBe('function')
+  })
 })

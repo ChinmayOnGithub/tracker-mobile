@@ -34,14 +34,23 @@ export class MobileCompletionService {
       // Fallback
     }
 
-    // Heuristic: If template has an amount or currency/unit in notes/name
-    if (typeof template.amount === 'number' && template.amount > 0) {
+    // Heuristic: If template has an amount or currency/unit in category/name
+    const isFinanceOrMoney =
+      template.category.toLowerCase() === 'finance' ||
+      /(fuel|petrol|diesel|spend|expense|bill|emi|rent|payment|cash|rupee|inr|amount|grocer|coffee)/i.test(
+        template.name
+      )
+    const isVariableQuantity =
+      isFinanceOrMoney || /(water)/i.test(template.name)
+
+    if ((typeof template.amount === 'number' && template.amount > 0) || isVariableQuantity) {
       return {
         method: 'VALUE',
         value: {
-          label: 'Amount',
-          unit: '',
-          inputType: 'number',
+          label: isFinanceOrMoney || (typeof template.amount === 'number' && template.amount > 0) ? 'Amount' : 'Value',
+          unit: isFinanceOrMoney ? '₹' : '',
+          required: true,
+          inputType: isFinanceOrMoney ? 'currency' : 'number',
         },
       }
     }

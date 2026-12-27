@@ -276,9 +276,11 @@ export const trackerApi = {
     return performFetch<MobileUser>('/api/mobile/v1/auth/me')
   },
 
-  async getTemplates() {
+  async getTemplates(options?: { activeOnly?: boolean }) {
+    const query =
+      options?.activeOnly === false ? '?activeOnly=false' : ''
     return performFetch<{ templates: ActivityTemplate[] }>(
-      '/api/mobile/v1/activities/templates'
+      `/api/mobile/v1/activities/templates${query}`
     )
   },
 
@@ -286,6 +288,15 @@ export const trackerApi = {
     return performFetch<{ logs: ActivityLog[] }>(
       `/api/mobile/v1/activities/logs?date=${encodeURIComponent(date)}`
     )
+  },
+
+  async getActivityReportLogs(activityId: string) {
+    const res = await performFetch<{ logs: ActivityLog[] }>(
+      `/api/mobile/v1/activities/logs?activityId=${encodeURIComponent(activityId)}`
+    )
+    return {
+      logs: (res.logs || []).filter((log) => log.activityId === activityId),
+    }
   },
 
   async postponeTask(
