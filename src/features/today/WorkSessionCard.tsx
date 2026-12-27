@@ -328,6 +328,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes, requestId, timeRange)
       manualRequestIdRef.current = null
       setSession(res.session)
+      setInTime('')
+      setOutTime('')
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
@@ -958,8 +960,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                     }}
                   >
                     <Text style={[styles.completedDetails, { textAlign: 'left' }]}>
-                      {item.mode.toUpperCase()} • {item.loggingMode === 'manual' ? 'Manual' : 'Timer'} •{' '}
-                      {formatHoursTwoDecimals(getStoredSessionSeconds(item) / 3600)}
+                      {item.mode.toUpperCase()} • {formatHoursTwoDecimals(getStoredSessionSeconds(item) / 3600)}
                     </Text>
                     <Pressable
                       accessibilityLabel={`Edit ${item.mode} session`}
