@@ -1005,13 +1005,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         ) : (
           <View style={styles.idleDisplayBox}>
             <Text style={styles.idleDigits}>00:00:00</Text>
-            <Text style={styles.idleLabel}>Ready to track work on {date}</Text>
+            <Text style={styles.idleLabel}>{date > today ? 'Future dates cannot be logged' : date < today ? 'Add a manual entry for this past date' : 'Ready to track work today'}</Text>
           </View>
         )}
       </View>
 
       {/* Detailed Controls Visible By Default (when idle or completed) */}
-      {(!session || !isRunning && !isPaused) && (
+      {date <= today && (!session || !isRunning && !isPaused) && (
         <View style={styles.setupContainer}>
           <Text style={styles.controlsHeader}>
             {editingSessionId ? 'Edit Work Session' : isCompleted ? 'Log Additional Session / Hours' : 'Start or Log Work'}
