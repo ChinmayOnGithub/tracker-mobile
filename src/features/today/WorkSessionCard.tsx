@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useSQLiteContext } from 'expo-sqlite'
 import { Card } from '@/components/Card'
 import { Button } from '@/components/Button'
 import { TrackerIcon } from '@/components/TrackerIcon'
@@ -40,6 +39,13 @@ import {
 interface WorkSessionCardProps {
   date: string
   onSelectDate?: (date: string) => void
+}
+
+function formatClockTimestamp(value: string | null | undefined, format: '12h' | '24h'): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return ''
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: format === '12h' }).format(date)
 }
 
 function getStoredSessionSeconds(s: WorkSession): number {
@@ -804,7 +810,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 ACTIVE SESSION ({session?.mode.toUpperCase()})
               </Text>
               <Text style={styles.inTimeLabel}>
-                {session?.startedAt ? `Started at ${new Date(session.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'In progress'}
+                {session?.startedAt ? `Started at ${formatClockTimestamp(session.startedAt, timeFormat)}` : 'In progress'}
               </Text>
             </View>
 
