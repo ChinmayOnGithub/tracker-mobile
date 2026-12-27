@@ -193,6 +193,17 @@ function withAndroidWidget(config) {
         fs.copyFileSync(path.join(widgetFilesDir, file), path.join(kotlinPackageDir, file))
       }
 
+      // Ensure R8/ProGuard preserves Room & WorkManager reflection constructors
+      const proguardPath = path.join(androidRoot, 'app', 'proguard-rules.pro')
+      if (fs.existsSync(proguardPath)) {
+        const keepMarker = '# Tracker WorkManager & Room keep rules'
+        let proguardContents = fs.readFileSync(proguardPath, 'utf8')
+        if (!proguardContents.includes(keepMarker)) {
+          proguardContents += `\n${keepMarker}\n-keep class * extends androidx.room.RoomDatabase {\n    <init>();\n}\n-keep class androidx.room.** { *; }\n-keep class androidx.work.** { *; }\n-keep class * extends androidx.work.ListenableWorker {\n    public <init>(android.content.Context, androidx.work.WorkerParameters);\n}\n-keep class com.chinmaypatil.tracker.widget.** { *; }\n`
+          fs.writeFileSync(proguardPath, proguardContents, 'utf8')
+        }
+      }
+
       return dangerousConfig
     },
   ])
