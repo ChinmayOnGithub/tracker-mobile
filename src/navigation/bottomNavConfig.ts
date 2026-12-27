@@ -42,7 +42,11 @@ export const PRIMARY_TABS: readonly PrimaryTabConfig[] = [
   { key: 'settings', label: 'Settings', icon: 'settings', kind: 'route' },
 ]
 
-export const HIDDEN_TAB_ROUTES = new Set<string>(['activities', 'journal'])
+export const HIDDEN_TAB_ROUTES = new Set<string>([])
+
+export type MoreDestination =
+  | { kind: 'tab'; route: Href }
+  | { kind: 'stack'; route: Href }
 
 export interface MoreModuleItem {
   id: string
@@ -50,7 +54,7 @@ export interface MoreModuleItem {
   description: string
   icon: TrackerIconName
   implemented: boolean
-  route?: Href
+  destination?: MoreDestination
   activeSegment?: string
 }
 
@@ -61,7 +65,7 @@ export const MORE_MODULES: readonly MoreModuleItem[] = [
     description: 'Habits & schedules',
     icon: 'task',
     implemented: true,
-    route: '/(app)/(tabs)/activities',
+    destination: { kind: 'stack', route: '/(app)/activities' },
     activeSegment: 'activities',
   },
   {
@@ -70,7 +74,7 @@ export const MORE_MODULES: readonly MoreModuleItem[] = [
     description: 'Daily reflections',
     icon: 'journal',
     implemented: true,
-    route: '/(app)/(tabs)/journal',
+    destination: { kind: 'stack', route: '/(app)/journal' },
     activeSegment: 'journal',
   },
   {
@@ -79,7 +83,7 @@ export const MORE_MODULES: readonly MoreModuleItem[] = [
     description: 'Encrypted secrets',
     icon: 'vault',
     implemented: true,
-    route: '/(app)/vault',
+    destination: { kind: 'stack', route: '/(app)/vault' },
     activeSegment: 'vault',
   },
   {
@@ -88,7 +92,7 @@ export const MORE_MODULES: readonly MoreModuleItem[] = [
     description: 'Restore deleted items',
     icon: 'trash',
     implemented: true,
-    route: '/(app)/bin',
+    destination: { kind: 'stack', route: '/(app)/bin' },
     activeSegment: 'bin',
   },
   {
@@ -97,7 +101,7 @@ export const MORE_MODULES: readonly MoreModuleItem[] = [
     description: 'Plans & entitlements',
     icon: 'crown',
     implemented: true,
-    route: '/(app)/billing',
+    destination: { kind: 'stack', route: '/(app)/billing' },
     activeSegment: 'billing',
   },
   {
@@ -122,3 +126,57 @@ export const MORE_MODULES: readonly MoreModuleItem[] = [
     implemented: false,
   },
 ]
+
+export function navigateToMoreDestination(
+  routerLike: {
+    navigate: (href: Href) => void
+    push: (href: Href) => void
+  },
+  destination: MoreDestination
+): void {
+  if (destination.kind === 'tab') {
+    routerLike.navigate(destination.route)
+  } else {
+    routerLike.push(destination.route)
+  }
+}
+
+export interface BottomTabRouteRef {
+  key: string
+  name: string
+}
+
+/**
+ * Coordinates React Navigation 8 / Expo Router SDK 58 tab presses using
+ * `emitter.emit` and `navigateToTab(route.key)` (since `navigation` is no longer
+ * passed to custom `tabBar` components).
+ */
+export function dispatchTabBarPress(params: {
+  routes: readonly BottomTabRouteRef[]
+  activeRouteName: string
+  targetRouteName: string
+  emitter?: {
+    emit: (event: {
+      type: 'tabPress'
+      target: string
+      canPreventDefault: true
+    }) => { defaultPrevented?: boolean }
+  }
+  navigateToTab?: (routeKey: string) => void
+}): boolean {
+  const { routes, activeRouteName, targetRouteName, emitter, navigateToTab } = params
+  const targetRoute = routes.find((r) => r.name === targetRouteName)
+  if (!targetRoute) return false
+
+  const event = emitter?.emit({
+    type: 'tabPress',
+    target: targetRoute.key,
+    canPreventDefault: true,
+  })
+
+  if (activeRouteName !== targetRouteName && !event?.defaultPrevented) {
+    navigateToTab?.(targetRoute.key)
+    return true
+  }
+  return false
+}

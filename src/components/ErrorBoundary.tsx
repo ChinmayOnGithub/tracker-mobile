@@ -1,13 +1,18 @@
-import React, { Component, type ErrorInfo, type ReactNode } from 'react'
+import React, { Component, useMemo, type ErrorInfo, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { Button } from './Button'
 import { TrackerIcon } from './TrackerIcon'
-import { colors, radius, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 
 interface Props {
   children: ReactNode
   fallbackTitle?: string
   onReset?: () => void
+}
+
+interface InnerProps extends Props {
+  colors: ThemeColors
 }
 
 interface State {
@@ -26,8 +31,8 @@ interface State {
  *     <TodayScreen />
  *   </ErrorBoundary>
  */
-export class ErrorBoundary extends Component<Props, State> {
-  constructor(props: Props) {
+class ErrorBoundaryInner extends Component<InnerProps, State> {
+  constructor(props: InnerProps) {
     super(props)
     this.state = { hasError: false, error: null }
   }
@@ -47,6 +52,8 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   render() {
+    const { colors } = this.props
+    const styles = createStyles(colors)
     if (this.state.hasError) {
       return (
         <View style={styles.container}>
@@ -84,52 +91,60 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-    backgroundColor: colors.background,
-    gap: spacing.lg,
-  },
-  iconWrapper: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: colors.dangerSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-  },
-  title: {
-    fontSize: typography.lg.fontSize,
-    fontWeight: '700',
-    color: colors.text,
-    textAlign: 'center',
-  },
-  message: {
-    fontSize: typography.sm.fontSize,
-    color: colors.textMuted,
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  devError: {
-    marginTop: spacing.md,
-    padding: spacing.md,
-    backgroundColor: colors.dangerSubtle,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.danger,
-    maxWidth: '100%',
-  },
-  devErrorText: {
-    fontSize: 11,
-    fontFamily: 'monospace',
-    color: colors.danger,
-  },
-  button: {
-    marginTop: spacing.md,
-    minWidth: 120,
-  },
-})
+export function ErrorBoundary(props: Props) {
+  const { colors } = useTheme()
+  const themedColors = useMemo(() => colors, [colors])
+  return <ErrorBoundaryInner {...props} colors={themedColors} />
+}
+
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: spacing.xl,
+      backgroundColor: colors.background,
+      gap: spacing.lg,
+    },
+    iconWrapper: {
+      width: 80,
+      height: 80,
+      borderRadius: 40,
+      backgroundColor: colors.dangerSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.md,
+    },
+    title: {
+      fontSize: typography.lg.fontSize,
+      fontWeight: '700',
+      color: colors.text,
+      textAlign: 'center',
+    },
+    message: {
+      fontSize: typography.sm.fontSize,
+      color: colors.textMuted,
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    devError: {
+      marginTop: spacing.md,
+      padding: spacing.md,
+      backgroundColor: colors.dangerSubtle,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.danger,
+      maxWidth: '100%',
+    },
+    devErrorText: {
+      fontSize: 11,
+      fontFamily: 'monospace',
+      color: colors.danger,
+    },
+    button: {
+      marginTop: spacing.md,
+      minWidth: 120,
+    },
+  })
+}

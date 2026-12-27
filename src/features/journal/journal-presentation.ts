@@ -1,4 +1,4 @@
-import { colors } from '@/theme/tokens'
+import { darkPalette, type ThemeColors } from '@/theme/tokens'
 import type { JournalEntry } from '@/api/types'
 
 export type JournalSectionTab = 'entry' | 'gratitude' | 'reflections' | 'lessons' | 'plan' | 'history'
@@ -10,13 +10,17 @@ export interface MoodOption {
   emoji: string
 }
 
-export const JOURNAL_MOODS: MoodOption[] = [
-  { label: 'Great', value: 'great', color: colors.emerald, emoji: '😄' },
-  { label: 'Good', value: 'good', color: colors.sky, emoji: '🙂' },
-  { label: 'Okay', value: 'okay', color: colors.purple, emoji: '😐' },
-  { label: 'Low', value: 'low', color: colors.amber, emoji: '😔' },
-  { label: 'Tough', value: 'tough', color: colors.danger, emoji: '😫' },
-]
+export function getJournalMoods(colors: ThemeColors): MoodOption[] {
+  return [
+    { label: 'Great', value: 'great', color: colors.emerald, emoji: '😄' },
+    { label: 'Good', value: 'good', color: colors.sky, emoji: '🙂' },
+    { label: 'Okay', value: 'okay', color: colors.purple, emoji: '😐' },
+    { label: 'Low', value: 'low', color: colors.amber, emoji: '😔' },
+    { label: 'Tough', value: 'tough', color: colors.danger, emoji: '😫' },
+  ]
+}
+
+export const JOURNAL_MOODS: MoodOption[] = getJournalMoods(darkPalette)
 
 export function countWords(text: string): number {
   if (!text) return 0
@@ -29,9 +33,13 @@ export function countChars(text: string): number {
   return text.trim().length
 }
 
-export function getMoodDetails(moodValue: string | null | undefined): MoodOption | undefined {
+export function getMoodDetails(
+  moodValue: string | null | undefined,
+  colors?: ThemeColors
+): MoodOption | undefined {
   if (!moodValue) return undefined
-  return JOURNAL_MOODS.find((m) => m.value.toLowerCase() === moodValue.toLowerCase())
+  const moods = colors ? getJournalMoods(colors) : JOURNAL_MOODS
+  return moods.find((m) => m.value.toLowerCase() === moodValue.toLowerCase())
 }
 
 export function prepareJournalPayload(data: {

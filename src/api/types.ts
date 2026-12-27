@@ -8,22 +8,91 @@ export interface MobileUser {
   plan?: string
 }
 
+export interface BillingCustomerInfo {
+  provider: string
+  providerCustomerId: string
+  currency: string
+  hasUsedIntroductoryOffer: boolean
+  introductoryOfferClaimedAt: string | null
+}
+
 export interface BillingSubscription {
   id: string
+  provider?: string
+  providerSubscriptionId?: string
+  providerCustomerId?: string | null
   status: string
+  canonicalState?: string
   planId: string
+  billingInterval?: string
   currentPeriodStart: string | null
   currentPeriodEnd: string | null
+  nextChargeAt?: string | null
+  contractStartAt?: string | null
+  contractEndAt?: string | null
+  paidCount?: number | null
+  remainingCount?: number | null
+  totalCount?: number | null
+  paymentMethod?: string | null
+  shortUrl?: string | null
+  trialStart?: string | null
+  trialEnd?: string | null
   cancelAtPeriodEnd: boolean
+  canceledAt?: string | null
+  isIntroductory?: boolean
+  createdAt?: string | null
+  updatedAt?: string | null
+}
+
+export interface BillingCapabilityItem {
+  key: string
+  name: string
+  description: string
+  moduleLabel?: string
+  enabled: boolean
+}
+
+export interface BillingPlanInfo {
+  id: 'FREE' | 'PRO_MONTHLY' | 'PRO_ANNUAL' | string
+  tier: 'FREE' | 'PRO' | 'TEAM'
+  name: string
+  tagline: string
+  price: number
+  introductoryPrice?: number | null
+  currency: string
+  interval: 'monthly' | 'annual' | 'none'
+  popular?: boolean
+}
+
+export interface BillingPaymentHistoryItem {
+  id: string
+  provider?: string
+  amount: number
+  currency: string
+  status: string
+  method: string | null
+  paidAt: string | null
+  createdAt?: string | null
+  providerPaymentId: string
+  providerSubscriptionId?: string | null
+  plan?: string | null
+  billingInterval?: string | null
 }
 
 export interface BillingEntitlementsResponse {
   isPro: boolean
   tier: 'FREE' | 'PRO' | 'TEAM'
   plan: string
+  canonicalState?: string
+  isEligibleForIntro?: boolean
+  paymentsConfigured?: boolean
   features: Record<string, boolean>
   limits: Record<string, number>
+  customer?: BillingCustomerInfo | null
   subscription: BillingSubscription | null
+  capabilities?: BillingCapabilityItem[]
+  plans?: BillingPlanInfo[]
+  history?: BillingPaymentHistoryItem[]
 }
 
 export interface ActivityTemplate {
@@ -149,6 +218,7 @@ export interface CreateTemplateInput {
   targetDate?: string | null
   remindBeforeDays?: number | null
   scheduledTime?: string | null
+  metadata?: Record<string, unknown> | null
 }
 
 export interface UpdateTemplateInput extends Partial<CreateTemplateInput> {

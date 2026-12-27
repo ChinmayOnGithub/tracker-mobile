@@ -511,9 +511,28 @@ export const trackerApi = {
   },
 
   async restoreBinItem(entityType: BinEntityType, id: string) {
-    return performFetch<{ restored: boolean }>('/api/mobile/v1/bin', {
+    return performFetch<{ restored: boolean; count?: number }>('/api/mobile/v1/bin', {
       method: 'POST',
       body: JSON.stringify({ entityType, id, action: 'restore' }),
+      retries: 0,
+    })
+  },
+
+  async deleteBinItem(entityType: BinEntityType, id: string) {
+    return performFetch<{ deleted: boolean; count?: number }>('/api/mobile/v1/bin', {
+      method: 'POST',
+      body: JSON.stringify({ entityType, id, action: 'delete' }),
+      retries: 0,
+    })
+  },
+
+  async batchBinAction(
+    action: 'restore' | 'delete',
+    items: Array<{ entityType: BinEntityType; id: string }>
+  ) {
+    return performFetch<{ restored?: boolean; deleted?: boolean; count?: number }>('/api/mobile/v1/bin', {
+      method: 'POST',
+      body: JSON.stringify({ action, items }),
       retries: 0,
     })
   },

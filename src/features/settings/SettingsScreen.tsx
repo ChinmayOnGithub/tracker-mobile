@@ -440,59 +440,57 @@ export function SettingsScreen() {
       </Card>
 
       {/* Subscription Card */}
-      <Card style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.iconHeadingWrap}>
-            <View
-              style={[
-                styles.iconWrap,
-                { backgroundColor: isPro ? colors.warningSubtle : colors.primarySubtle },
-              ]}
-            >
-              <TrackerIcon
-                name={isPro ? 'crown' : 'shield'}
-                size="sm"
-                color={isPro ? colors.warning : colors.primary}
-              />
-            </View>
-            <View style={styles.copyWrap}>
-              <View style={styles.planHeaderRow}>
-                <Text style={[styles.cardHeading, { color: colors.text }]}>Subscription</Text>
-                <View
-                  style={[
-                    styles.planBadge,
-                    { backgroundColor: isPro ? colors.warningSubtle : colors.surfaceRaised },
-                  ]}
-                >
-                  <Text
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => router.push('/(app)/billing')}
+        accessibilityRole="button"
+        accessibilityLabel="Open Subscription and Billing"
+      >
+        <Card style={styles.card}>
+          <View style={styles.rowBetween}>
+            <View style={styles.iconHeadingWrap}>
+              <View
+                style={[
+                  styles.iconWrap,
+                  { backgroundColor: isPro ? colors.warningSubtle : colors.primarySubtle },
+                ]}
+              >
+                <TrackerIcon
+                  name={isPro ? 'crown' : 'shield'}
+                  size="sm"
+                  color={isPro ? colors.warning : colors.primary}
+                />
+              </View>
+              <View style={styles.copyWrap}>
+                <View style={styles.planHeaderRow}>
+                  <Text style={[styles.cardHeading, { color: colors.text }]}>Subscription</Text>
+                  <View
                     style={[
-                      styles.planBadgeText,
-                      { color: isPro ? colors.warning : colors.textMuted },
+                      styles.planBadge,
+                      { backgroundColor: isPro ? colors.warningSubtle : colors.surfaceRaised },
                     ]}
                   >
-                    {isPro ? 'PRO ⚡' : 'FREE'}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.planBadgeText,
+                        { color: isPro ? colors.warning : colors.textMuted },
+                      ]}
+                    >
+                      {isPro ? 'PRO ⚡' : 'FREE'}
+                    </Text>
+                  </View>
                 </View>
+                <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
+                  {isPro
+                    ? 'Active plan, capabilities & recent payments — tap to view.'
+                    : 'Essential tracking active — tap to view plans & payments.'}
+                </Text>
               </View>
-              <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-                {isPro
-                  ? 'All premium activity symbols, 2-way calendar sync, and unlimited features unlocked.'
-                  : 'Essential tracking active. Extended emoji & wireframe symbols require Pro.'}
-              </Text>
             </View>
+            <TrackerIcon name="chevron-right" size="sm" color={colors.textSubtle} />
           </View>
-        </View>
-
-        {!isPro && (
-          <Button
-            label="Upgrade to Pro"
-            variant="primary"
-            size="sm"
-            onPress={() => router.push('/(app)/billing')}
-            accessibilityLabel="Upgrade to Tracker Pro"
-          />
-        )}
-      </Card>
+        </Card>
+      </TouchableOpacity>
 
       {/* Offline Outbox Card */}
       <Card style={styles.card}>
@@ -565,30 +563,6 @@ export function SettingsScreen() {
             size="sm"
             onPress={() => setLeaveModalVisible(true)}
             accessibilityLabel="Manage Time Off and Leave"
-          />
-        </View>
-      </Card>
-
-      {/* Secure Vault Card */}
-      <Card style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.iconHeadingWrap}>
-            <View style={[styles.iconWrap, { backgroundColor: colors.indigoSubtle }]}>
-              <TrackerIcon name="lock" size="sm" color={colors.indigo} />
-            </View>
-            <View style={styles.copyWrap}>
-              <Text style={[styles.cardHeading, { color: colors.text }]}>Secure Vault</Text>
-              <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-                Encrypted files, private documents, and folder management.
-              </Text>
-            </View>
-          </View>
-          <Button
-            label="Open"
-            variant="outline"
-            size="sm"
-            onPress={() => router.push('/(app)/vault')}
-            accessibilityLabel="Open Secure Vault"
           />
         </View>
       </Card>

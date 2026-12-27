@@ -68,7 +68,7 @@ export function JournalWidgetCard({ date }: JournalWidgetCardProps) {
     <Card style={styles.card}>
       <Pressable
         accessibilityLabel="Open Journal"
-        onPress={() => router.push('/(app)/(tabs)/journal')}
+        onPress={() => router.push('/(app)/journal')}
         style={styles.innerPressable}
       >
         <View style={styles.headerRow}>

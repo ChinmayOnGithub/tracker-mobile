@@ -1,6 +1,31 @@
 import type { WorkSession, WorkSessionResponse } from '@/api/client'
 import { calculateSessionHours, getWeekDates, isWeekend } from '@/domain/work'
 
+export const MAX_HOURS_PER_DAY_THRESHOLD = 24
+
+export function formatWeekRangeLabel(startDate: string, endDate: string): string {
+  const [startYear, startMonth, startDay] = startDate.split('-').map(Number)
+  const [endYear, endMonth, endDay] = endDate.split('-').map(Number)
+  const start = new Date(Date.UTC(startYear || 2026, (startMonth || 1) - 1, startDay || 1))
+  const end = new Date(Date.UTC(endYear || 2026, (endMonth || 1) - 1, endDay || 1))
+
+  const startLabel = start.toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+    timeZone: 'UTC',
+  })
+  const endLabel = end.toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+    timeZone: 'UTC',
+  })
+
+  if (startYear === endYear) {
+    return `${startLabel} – ${endLabel}, ${startYear}`
+  }
+  return `${startLabel}, ${startYear} – ${endLabel}, ${endYear}`
+}
+
 export function getAuthoritativeSessionHours(
   session: Pick<WorkSession, 'status' | 'startedAt' | 'elapsedSeconds' | 'durationSeconds' | 'durationMinutes'>,
   nowMs?: number
@@ -9,6 +34,71 @@ export function getAuthoritativeSessionHours(
     return session.elapsedSeconds / 3600
   }
   return calculateSessionHours(session, nowMs)
+}
+
+export interface AnomalousWorkDate {
+  date: string
+  hours: number
+  sessionCount: number
+}
+
+export interface WorkAnomalyReport {
+  hasAnomalies: boolean
+  anomalousDates: AnomalousWorkDate[]
+  anomalousDateSet: Set<string>
+  maxDailyHours: number
+  summaryMessage: string | null
+}
+
+/**
+ * Audits sessions per date and flags suspicious daily totals exceeding 24 hours
+ * without mutating, capping, or rewriting canonical WorkSession values.
+ */
+export function detectWorkAnomalies(
+  sessions: WorkSession[],
+  activeSession?: WorkSession | null,
+  liveTickDeltaSec = 0
+): WorkAnomalyReport {
+  const byDate = new Map<string, { hours: number; count: number }>()
+
+  for (const s of sessions) {
+    let h = getAuthoritativeSessionHours(s)
+    if (activeSession && s.id === activeSession.id && activeSession.status === 'ACTIVE' && liveTickDeltaSec > 0) {
+      h += liveTickDeltaSec / 3600
+    }
+    const prev = byDate.get(s.date) ?? { hours: 0, count: 0 }
+    byDate.set(s.date, { hours: prev.hours + h, count: prev.count + 1 })
+  }
+
+  const anomalousDates: AnomalousWorkDate[] = []
+  let maxDailyHours = 0
+
+  for (const [date, agg] of byDate.entries()) {
+    if (agg.hours > maxDailyHours) maxDailyHours = agg.hours
+    if (agg.hours > MAX_HOURS_PER_DAY_THRESHOLD) {
+      anomalousDates.push({
+        date,
+        hours: agg.hours,
+        sessionCount: agg.count,
+      })
+    }
+  }
+
+  anomalousDates.sort((a, b) => b.hours - a.hours)
+  const anomalousDateSet = new Set(anomalousDates.map((d) => d.date))
+  const hasAnomalies = anomalousDates.length > 0
+  const top = anomalousDates[0]
+  const summaryMessage = top
+    ? `${top.date} shows ${top.hours.toFixed(2)}h across ${top.sessionCount} session${top.sessionCount === 1 ? '' : 's'} (>24h/day). Inspect recorded sessions to audit.`
+    : null
+
+  return {
+    hasAnomalies,
+    anomalousDates,
+    anomalousDateSet,
+    maxDailyHours,
+    summaryMessage,
+  }
 }
 
 export interface PeriodWorkMetrics {
@@ -26,6 +116,7 @@ export interface CurrentWeekSummary {
   wfhHours: number
   weeklyGoal: number
   goalMet: boolean
+  hasAnomalies: boolean
   remainingOfficeHours: number
   progressPercent: number
   rangeLabel: string
@@ -63,12 +154,13 @@ export function computeCurrentWeekSummary(
   const wfhHours = baseWfh + (active?.mode === 'wfh' ? deltaHours : 0)
   const totalHours = baseTotal + deltaHours
 
+  const anomalies = detectWorkAnomalies(summary?.weekSessions ?? [], active, liveTickDeltaSec)
   const goalMet = officeHours >= weeklyGoal
   const remainingOfficeHours = Math.max(0, weeklyGoal - officeHours)
   const progressPercent = weeklyGoal > 0 ? Math.min(100, Math.max(0, (officeHours / weeklyGoal) * 100)) : 0
 
   const rangeLabel =
-    weekDates.length >= 7 ? `${weekDates[0]} – ${weekDates[6]}` : 'Current Week'
+    weekDates.length >= 7 ? formatWeekRangeLabel(weekDates[0], weekDates[6]) : 'Current Week'
 
   return {
     totalHours,
@@ -76,6 +168,7 @@ export function computeCurrentWeekSummary(
     wfhHours,
     weeklyGoal,
     goalMet,
+    hasAnomalies: anomalies.hasAnomalies,
     remainingOfficeHours,
     progressPercent,
     rangeLabel,
@@ -137,8 +230,6 @@ export function computePeriodMetrics(params: {
   let wfhHours = wfhSec / 3600
   const compOffHours = compOffSec / 3600
 
-  // When viewing the active current week, use the server's authoritative weekly summary
-  // (plus smooth monotonic delta when active) so this KPI always matches Web & Widget.
   if (period === 'week' && summary && isDateInCurrentWeek(baseDate, today, weekStartDay, summary.weekDates)) {
     const currentWeek = computeCurrentWeekSummary(summary, liveTickDeltaSec)
     totalHours = currentWeek.totalHours

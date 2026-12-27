@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ActivityIndicator,
   AppState,
   Pressable,
   ScrollView,
@@ -8,12 +9,14 @@ import {
   View,
 } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
-import { Screen } from '@/components/Screen'
+import { useAuth } from '@/auth/AuthProvider'
 import { Card } from '@/components/Card'
-import { TrackerIcon } from '@/components/TrackerIcon'
+import { ErrorView } from '@/components/ErrorView'
+import { InlineNotice } from '@/components/InlineNotice'
 import { LoadingState } from '@/components/LoadingState'
+import { Screen } from '@/components/Screen'
+import { TrackerIcon } from '@/components/TrackerIcon'
 import { trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
-import { appEvents } from '@/utils/events'
 import {
   formatHoursTwoDecimals,
   getDayOfMonth,
@@ -21,29 +24,53 @@ import {
   getWeekDates,
   isWeekend,
 } from '@/domain/work'
+import { useTheme } from '@/theme/ThemeContext'
+import { layout, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
+import { fastCache } from '@/utils/dataCache'
+import { todayYmd } from '@/utils/date'
+import { appEvents } from '@/utils/events'
+import {
+  WORK_ANALYTICS_CACHE_TTL_MS,
+  fetchWorkAnalyticsCached,
+  invalidateWorkSessionCache,
+  workAnalyticsCacheKey,
+} from '@/utils/workSessionCache'
 import {
   computeCurrentWeekSummary,
   computePeriodMetrics,
+  detectWorkAnomalies,
+  formatWeekRangeLabel,
   getAuthoritativeSessionHours,
 } from './workSummary'
-import { colors, radius, spacing, typography } from '@/theme/tokens'
-import { todayYmd } from '@/utils/date'
 
 type PeriodType = 'week' | 'month' | 'year'
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+  'July', 'August', 'September', 'October', 'November', 'December',
 ]
 
 const SHORT_MONTH_NAMES = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ]
+
+function getDeviceTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+}
 
 export function WorkScreen() {
   const router = useRouter()
+  const { user } = useAuth()
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
   const today = todayYmd()
+  const userId = user?.id ?? 'anonymous'
+  const deviceTimezone = useMemo(() => getDeviceTimezone(), [])
 
   const [period, setPeriod] = useState<PeriodType>('week')
   const [baseDate, setBaseDate] = useState<string>(today)
@@ -53,27 +80,29 @@ export function WorkScreen() {
   const [tickDeltaSec, setTickDeltaSec] = useState<number>(0)
   const fetchedAtRef = useRef<number>(0)
   const requestSeqRef = useRef<number>(0)
+  const activeCacheKeyRef = useRef<string>('')
+  const wasBackgroundRef = useRef<boolean>(false)
+
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [backgroundRefreshing, setBackgroundRefreshing] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [backgroundError, setBackgroundError] = useState<string | null>(null)
 
-  // Compute date range for current view
   const { startDate, endDate, label } = useMemo(() => {
     const parts = baseDate.split('-').map(Number)
     const year = parts[0] || 2026
-    const month = (parts[1] || 1) - 1 // 0-indexed
+    const month = (parts[1] || 1) - 1
 
     if (period === 'week') {
       const week = getWeekDates(baseDate, weekStartDay)
       const start = week[0] || baseDate
       const end = week[6] || baseDate
-      const startParts = start.split('-')
-      const endParts = end.split('-')
-      const sM = SHORT_MONTH_NAMES[(parseInt(startParts[1], 10) || 1) - 1]
-      const eM = SHORT_MONTH_NAMES[(parseInt(endParts[1], 10) || 1) - 1]
-      const rangeLabel = sM === eM
-        ? `${sM} ${startParts[2]} – ${endParts[2]}, ${year}`
-        : `${sM} ${startParts[2]} – ${eM} ${endParts[2]}, ${year}`
-      return { startDate: start, endDate: end, label: rangeLabel }
+      return {
+        startDate: start,
+        endDate: end,
+        label: formatWeekRangeLabel(start, end),
+      }
     }
 
     if (period === 'month') {
@@ -84,62 +113,122 @@ export function WorkScreen() {
       return { startDate: start, endDate: end, label: `${MONTH_NAMES[month]} ${year}` }
     }
 
-    // year
     const start = `${year}-01-01`
     const end = `${year}-12-31`
     return { startDate: start, endDate: end, label: `${year}` }
   }, [period, baseDate, weekStartDay])
 
-  const loadData = useCallback(async (isPull = false) => {
-    const seq = ++requestSeqRef.current
-    if (isPull) setRefreshing(true)
-    else setLoading(true)
-
-    try {
-      const res = await trackerApi.getWorkSession(today, startDate, endDate, true)
-      if (seq !== requestSeqRef.current) return
-
-      fetchedAtRef.current = performance.now()
-      setTickDeltaSec(0)
-      setSummary(res)
-
-      if (res.weekStartDay && res.weekStartDay !== weekStartDay) {
-        setWeekStartDay(res.weekStartDay)
-      }
-      const list = res.rangeSessions ?? res.weekSessions ?? []
-      setSessions(list)
-    } catch {
-      // Non-fatal
-    } finally {
-      if (seq === requestSeqRef.current) {
-        setLoading(false)
-        setRefreshing(false)
-      }
-    }
-  }, [today, startDate, endDate, weekStartDay])
-
-  useEffect(() => {
-    void loadData()
-  }, [loadData])
-
-  useFocusEffect(
-    useCallback(() => {
-      void loadData()
-    }, [loadData])
+  const cacheKey = useMemo(
+    () =>
+      workAnalyticsCacheKey({
+        userId,
+        period,
+        startDate,
+        endDate,
+        timezone: deviceTimezone,
+      }),
+    [userId, period, startDate, endDate, deviceTimezone]
   )
 
   useEffect(() => {
+    activeCacheKeyRef.current = cacheKey
+  }, [cacheKey])
+
+  const applyServerResponse = useCallback(
+    (res: WorkSessionResponse) => {
+      fetchedAtRef.current = performance.now()
+      setTickDeltaSec(0)
+      setSummary(res)
+      if (res.weekStartDay && res.weekStartDay !== weekStartDay) {
+        setWeekStartDay(res.weekStartDay)
+      }
+      setSessions(res.rangeSessions ?? res.weekSessions ?? [])
+    },
+    [weekStartDay]
+  )
+
+  const loadData = useCallback(
+    async ({ force = false, isPull = false }: { force?: boolean; isPull?: boolean } = {}) => {
+      const seq = ++requestSeqRef.current
+      const targetKey = cacheKey
+      const cached = fastCache.get<WorkSessionResponse>(targetKey)
+
+      setLoadError(null)
+
+      if (cached) {
+        applyServerResponse(cached)
+        setLoading(false)
+        setBackgroundError(null)
+
+        if (!force && fastCache.isFresh(targetKey, WORK_ANALYTICS_CACHE_TTL_MS)) {
+          return
+        }
+      } else if (!isPull) {
+        setLoading(true)
+      }
+
+      if (isPull) {
+        setRefreshing(true)
+      } else if (cached) {
+        setBackgroundRefreshing(true)
+      }
+
+      try {
+        const res = await fetchWorkAnalyticsCached(
+          targetKey,
+          () => trackerApi.getWorkSession(today, startDate, endDate, true),
+          { force }
+        )
+        if (seq !== requestSeqRef.current || activeCacheKeyRef.current !== targetKey) return
+
+        applyServerResponse(res)
+        setBackgroundError(null)
+        setLoadError(null)
+      } catch (err) {
+        if (seq !== requestSeqRef.current || activeCacheKeyRef.current !== targetKey) return
+        const msg = err instanceof Error ? err.message : 'Unable to refresh work analytics.'
+        if (cached) {
+          setBackgroundError(msg)
+        } else {
+          setLoadError(msg)
+        }
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setLoading(false)
+          setRefreshing(false)
+          setBackgroundRefreshing(false)
+        }
+      }
+    },
+    [cacheKey, today, startDate, endDate, applyServerResponse]
+  )
+
+  // Single initial/focus data load trigger (avoids duplicate mount + focus fetches).
+  useFocusEffect(
+    useCallback(() => {
+      void loadData({ force: false })
+    }, [loadData])
+  )
+
+  // Only refresh on app resume when returning from background and cache is stale.
+  useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void loadData()
+      if (state === 'background' || state === 'inactive') {
+        wasBackgroundRef.current = true
+      } else if (state === 'active' && wasBackgroundRef.current) {
+        wasBackgroundRef.current = false
+        if (!fastCache.isFresh(cacheKey, WORK_ANALYTICS_CACHE_TTL_MS)) {
+          void loadData({ force: false })
+        }
       }
     })
     return () => sub.remove()
-  }, [loadData])
+  }, [cacheKey, loadData])
 
   useEffect(() => {
     return appEvents.on('work_session:changed', () => {
-      void loadData()
+      invalidateWorkSessionCache()
+      void loadData({ force: true })
     })
   }, [loadData])
 
@@ -155,7 +244,6 @@ export function WorkScreen() {
     return () => clearInterval(timer)
   }, [summary?.activeSession?.status, summary?.activeSession?.id, summary?.activeSession?.version])
 
-  // Navigation handlers
   const handlePrev = () => {
     const parts = baseDate.split('-').map(Number)
     const year = parts[0] || 2026
@@ -198,7 +286,6 @@ export function WorkScreen() {
     return computeCurrentWeekSummary(summary, activeTickDeltaSec)
   }, [summary, activeTickDeltaSec])
 
-  // Summary Metrics calculations with authoritative server values + live active tick
   const metrics = useMemo(() => {
     return computePeriodMetrics({
       period,
@@ -213,7 +300,14 @@ export function WorkScreen() {
     })
   }, [period, baseDate, today, startDate, endDate, weekStartDay, sessions, summary, activeTickDeltaSec])
 
-  // Week View Chart Data (7 days: Mon-Sun)
+  const rangeAnomalies = useMemo(() => {
+    return detectWorkAnomalies(sessions, summary?.activeSession, activeTickDeltaSec)
+  }, [sessions, summary?.activeSession, activeTickDeltaSec])
+
+  const weekAnomalies = useMemo(() => {
+    return detectWorkAnomalies(summary?.weekSessions ?? [], summary?.activeSession, activeTickDeltaSec)
+  }, [summary?.weekSessions, summary?.activeSession, activeTickDeltaSec])
+
   const weekChartData = useMemo(() => {
     if (period !== 'week') return []
     const week = getWeekDates(baseDate, weekStartDay)
@@ -246,7 +340,6 @@ export function WorkScreen() {
     })
   }, [period, baseDate, weekStartDay, sessions, summary?.activeSession?.id, summary?.activeSession?.status, activeTickDeltaSec])
 
-  // Month View Chart Data (grouped by week / weeks of month)
   const monthChartData = useMemo(() => {
     if (period !== 'month') return []
     const parts = baseDate.split('-').map(Number)
@@ -254,7 +347,6 @@ export function WorkScreen() {
     const month = (parts[1] || 1) - 1
     const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
 
-    // 4 or 5 bucket periods
     const buckets: { label: string; hours: number; officeHours: number; wfhHours: number }[] = []
     let currentBucket = { label: 'W1 (1-7)', hours: 0, officeHours: 0, wfhHours: 0 }
 
@@ -272,14 +364,14 @@ export function WorkScreen() {
       }
 
       if (day === 7 || day === 14 || day === 21 || day === 28 || day === lastDay) {
-        let label = `W${buckets.length + 1}`
-        if (day === 7) label = 'W1 (1-7)'
-        else if (day === 14) label = 'W2 (8-14)'
-        else if (day === 21) label = 'W3 (15-21)'
-        else if (day === 28) label = 'W4 (22-28)'
-        else label = `W5 (29-${lastDay})`
+        let bLabel = `W${buckets.length + 1}`
+        if (day === 7) bLabel = 'W1 (1-7)'
+        else if (day === 14) bLabel = 'W2 (8-14)'
+        else if (day === 21) bLabel = 'W3 (15-21)'
+        else if (day === 28) bLabel = 'W4 (22-28)'
+        else bLabel = `W5 (29-${lastDay})`
 
-        currentBucket.label = label
+        currentBucket.label = bLabel
         buckets.push({ ...currentBucket })
         currentBucket = { label: '', hours: 0, officeHours: 0, wfhHours: 0 }
       }
@@ -288,7 +380,6 @@ export function WorkScreen() {
     return buckets
   }, [period, baseDate, sessions, summary?.activeSession?.id, summary?.activeSession?.status, activeTickDeltaSec])
 
-  // Year View Chart Data (12 months: Jan-Dec)
   const yearChartData = useMemo(() => {
     if (period !== 'year') return []
     const parts = baseDate.split('-').map(Number)
@@ -335,17 +426,23 @@ export function WorkScreen() {
     return Math.ceil(maxH)
   }, [period, weekChartData, monthChartData, yearChartData])
 
+  const anomalyNoticeMessage = weekAnomalies.summaryMessage ?? rangeAnomalies.summaryMessage
+
   return (
     <Screen
-      onRefresh={() => void loadData(true)}
+      onRefresh={() => void loadData({ force: true, isPull: true })}
       refreshing={refreshing}
       scrollable
     >
       {/* Top Header */}
       <View style={styles.headerRow}>
         <Pressable
-          accessibilityLabel="Back to Today"
-          onPress={() => router.back()}
+          accessibilityLabel="Back"
+          accessibilityRole="button"
+          onPress={() => {
+            if (router.canGoBack()) router.back()
+            else router.navigate('/(app)/(tabs)')
+          }}
           style={styles.backBtn}
         >
           <TrackerIcon name="chevron-left" size="sm" color={colors.text} />
@@ -356,7 +453,11 @@ export function WorkScreen() {
           <Text style={styles.screenSubtitle}>Detailed Presence & Comp-off</Text>
         </View>
 
-        <View style={styles.headerSpacer} />
+        <View style={styles.headerRight}>
+          {backgroundRefreshing ? (
+            <ActivityIndicator size="small" color={colors.primary} accessibilityLabel="Refreshing work analytics" />
+          ) : null}
+        </View>
       </View>
 
       {/* Period Tabs: Week | Month | Year */}
@@ -364,6 +465,8 @@ export function WorkScreen() {
         {(['week', 'month', 'year'] as const).map((p) => (
           <Pressable
             key={p}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: period === p }}
             onPress={() => setPeriod(p)}
             style={[
               styles.periodTab,
@@ -382,10 +485,11 @@ export function WorkScreen() {
         ))}
       </View>
 
-      {/* Date Navigator */}
+      {/* Single Date Navigator */}
       <View style={styles.dateNavigator}>
         <Pressable
           accessibilityLabel="Previous period"
+          accessibilityRole="button"
           onPress={handlePrev}
           style={styles.navArrowBtn}
         >
@@ -403,6 +507,7 @@ export function WorkScreen() {
 
         <Pressable
           accessibilityLabel="Next period"
+          accessibilityRole="button"
           onPress={handleNext}
           style={styles.navArrowBtn}
         >
@@ -410,8 +515,28 @@ export function WorkScreen() {
         </Pressable>
       </View>
 
+      {backgroundError ? (
+        <InlineNotice
+          tone="warning"
+          title="Showing cached analytics"
+          message={backgroundError}
+          actionLabel="Retry"
+          onAction={() => void loadData({ force: true })}
+        />
+      ) : null}
+
+      {anomalyNoticeMessage ? (
+        <InlineNotice
+          tone="danger"
+          title="Anomalous work hours detected (>24h/day)"
+          message={anomalyNoticeMessage}
+        />
+      ) : null}
+
       {loading ? (
         <LoadingState message="Loading work analytics..." />
+      ) : loadError ? (
+        <ErrorView message={loadError} onRetry={() => void loadData({ force: true })} />
       ) : (
         <>
           {/* Authoritative Current Week Summary Banner */}
@@ -427,13 +552,20 @@ export function WorkScreen() {
                 <Text style={styles.weekBannerOfficeGoal}>
                   Office {formatHoursTwoDecimals(currentWeek.officeHours)} / {formatHoursTwoDecimals(currentWeek.weeklyGoal)}
                 </Text>
-                <Text style={styles.kpiSub}>
+                <Text
+                  style={[
+                    styles.kpiSub,
+                    currentWeek.hasAnomalies && { color: colors.warning },
+                  ]}
+                >
                   {currentWeek.wfhHours > 0
                     ? `WFH: ${formatHoursTwoDecimals(currentWeek.wfhHours)} • `
                     : ''}
-                  {currentWeek.goalMet
-                    ? 'Weekly target met'
-                    : `${formatHoursTwoDecimals(currentWeek.remainingOfficeHours)} remaining`}
+                  {currentWeek.hasAnomalies && currentWeek.goalMet
+                    ? 'Target reached (review >24h anomaly)'
+                    : currentWeek.goalMet
+                      ? 'Weekly target met'
+                      : `${formatHoursTwoDecimals(currentWeek.remainingOfficeHours)} remaining`}
                 </Text>
               </View>
             </View>
@@ -443,7 +575,11 @@ export function WorkScreen() {
                   styles.weekProgressFill,
                   {
                     width: `${currentWeek.progressPercent}%`,
-                    backgroundColor: currentWeek.goalMet ? colors.success : colors.primary,
+                    backgroundColor: currentWeek.hasAnomalies
+                      ? colors.warning
+                      : currentWeek.goalMet
+                        ? colors.success
+                        : colors.primary,
                   },
                 ]}
               />
@@ -531,7 +667,6 @@ export function WorkScreen() {
               <Text style={styles.chartLegend}>Hours (2-decimal)</Text>
             </View>
 
-            {/* Week View Chart */}
             {period === 'week' && (
               <View style={styles.chartArea}>
                 <View style={styles.barsContainer}>
@@ -540,11 +675,13 @@ export function WorkScreen() {
                       ? Math.min(100, Math.round((d.hours / maxChartHours) * 100))
                       : 0
 
-                    const barColor = d.mode === 'comp-off'
-                      ? colors.sky
-                      : d.mode === 'wfh'
-                        ? colors.warning
-                        : colors.success
+                    const barColor = rangeAnomalies.anomalousDateSet.has(d.date)
+                      ? colors.danger
+                      : d.mode === 'comp-off'
+                        ? colors.sky
+                        : d.mode === 'wfh'
+                          ? colors.warning
+                          : colors.success
 
                     return (
                       <View key={d.date} style={styles.barCol}>
@@ -573,7 +710,6 @@ export function WorkScreen() {
                   })}
                 </View>
 
-                {/* Target line note */}
                 <View style={styles.targetRefRow}>
                   <View style={styles.targetLine} />
                   <Text style={styles.targetRefText}>8.00h Daily Target Reference</Text>
@@ -581,7 +717,6 @@ export function WorkScreen() {
               </View>
             )}
 
-            {/* Month View Chart */}
             {period === 'month' && (
               <View style={styles.chartArea}>
                 <View style={styles.barsContainer}>
@@ -616,7 +751,6 @@ export function WorkScreen() {
               </View>
             )}
 
-            {/* Year View Chart */}
             {period === 'year' && (
               <View style={styles.chartArea}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -675,6 +809,7 @@ export function WorkScreen() {
                       : 0)
                   const isWknd = isWeekend(s.date)
                   const isComp = isWknd && hours > 0
+                  const isAnomalousDay = rangeAnomalies.anomalousDateSet.has(s.date)
 
                   return (
                     <View key={s.id} style={styles.sessionRow}>
@@ -686,28 +821,36 @@ export function WorkScreen() {
                       </View>
 
                       <View style={styles.sessionModeCol}>
-                        <View
-                          style={[
-                            styles.sessionModePill,
-                            isComp
-                              ? styles.pillComp
-                              : s.mode === 'office'
-                                ? styles.pillOffice
-                                : styles.pillWfh,
-                          ]}
-                        >
-                          <Text
+                        <View style={styles.sessionPillsRow}>
+                          <View
                             style={[
-                              styles.sessionModePillText,
+                              styles.sessionModePill,
                               isComp
-                                ? styles.pillCompText
+                                ? styles.pillComp
                                 : s.mode === 'office'
-                                  ? styles.pillOfficeText
-                                  : styles.pillWfhText,
+                                  ? styles.pillOffice
+                                  : styles.pillWfh,
                             ]}
                           >
-                            {isComp ? 'COMP-OFF' : s.mode.toUpperCase()}
-                          </Text>
+                            <Text
+                              style={[
+                                styles.sessionModePillText,
+                                isComp
+                                  ? styles.pillCompText
+                                  : s.mode === 'office'
+                                    ? styles.pillOfficeText
+                                    : styles.pillWfhText,
+                              ]}
+                            >
+                              {isComp ? 'COMP-OFF' : s.mode.toUpperCase()}
+                            </Text>
+                          </View>
+
+                          {isAnomalousDay ? (
+                            <View style={styles.pillAnomaly}>
+                              <Text style={styles.pillAnomalyText}>AUDIT &gt;24H</Text>
+                            </View>
+                          ) : null}
                         </View>
                         <Text style={styles.sessionMethodText}>
                           {s.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked'}
@@ -715,7 +858,12 @@ export function WorkScreen() {
                       </View>
 
                       <View style={styles.sessionHoursCol}>
-                        <Text style={styles.sessionHoursText}>
+                        <Text
+                          style={[
+                            styles.sessionHoursText,
+                            isAnomalousDay && { color: colors.danger },
+                          ]}
+                        >
                           {formatHoursTwoDecimals(hours)}
                         </Text>
                         <Text style={styles.sessionStatusText}>
@@ -734,394 +882,423 @@ export function WorkScreen() {
   )
 }
 
-const styles = StyleSheet.create({
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
-  },
-  backBtn: {
-    padding: spacing.xs,
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceRaised,
-  },
-  headerTitleGroup: {
-    alignItems: 'center',
-  },
-  screenTitle: {
-    fontSize: typography.md.fontSize,
-    lineHeight: typography.md.lineHeight,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  screenSubtitle: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  headerSpacer: {
-    width: 32,
-  },
-  tabContainer: {
-    flexDirection: 'row',
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.md,
-    padding: 3,
-    gap: 3,
-  },
-  periodTab: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: 'center',
-    borderRadius: radius.sm,
-  },
-  periodTabActive: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-  },
-  periodTabText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.textMuted,
-  },
-  periodTabTextActive: {
-    color: colors.text,
-  },
-  dateNavigator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  navArrowBtn: {
-    padding: spacing.xs,
-  },
-  navLabelGroup: {
-    alignItems: 'center',
-    gap: 2,
-  },
-  navLabelText: {
-    fontSize: typography.sm.fontSize,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  todayChip: {
-    paddingHorizontal: spacing.xs + 2,
-    paddingVertical: 1,
-    backgroundColor: colors.primarySubtle,
-    borderRadius: radius.full,
-  },
-  todayChipText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  weekBannerCard: {
-    padding: spacing.md,
-    gap: spacing.xs + 2,
-    backgroundColor: colors.surface,
-  },
-  weekBannerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-  },
-  weekBannerValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  weekBannerRight: {
-    alignItems: 'flex-end',
-    gap: 2,
-  },
-  weekBannerOfficeGoal: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.text,
-    fontVariant: ['tabular-nums'],
-  },
-  weekProgressTrack: {
-    height: 6,
-    borderRadius: radius.full,
-    backgroundColor: colors.surfaceRaised,
-    overflow: 'hidden',
-  },
-  weekProgressFill: {
-    height: '100%',
-    borderRadius: radius.full,
-  },
-  kpiGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  kpiCard: {
-    width: '48%',
-    padding: spacing.sm,
-    gap: 2,
-    backgroundColor: colors.surface,
-  },
-  kpiLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: colors.textMuted,
-    letterSpacing: 0.5,
-  },
-  kpiValue: {
-    fontSize: 20,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  kpiSub: {
-    fontSize: 10,
-    color: colors.textMuted,
-    fontWeight: '600',
-  },
-  avgCard: {
-    padding: spacing.md,
-    backgroundColor: colors.surface,
-  },
-  avgRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  avgLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: colors.textMuted,
-    letterSpacing: 0.5,
-  },
-  avgValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: colors.text,
-    fontVariant: ['tabular-nums'],
-  },
-  avgBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.full,
-    borderWidth: 1,
-    borderColor: colors.borderMuted,
-  },
-  avgBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  chartCard: {
-    padding: spacing.md,
-    gap: spacing.md,
-    backgroundColor: colors.surface,
-  },
-  chartHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  chartTitleGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  chartTitle: {
-    fontSize: typography.xs.fontSize,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  chartLegend: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  chartArea: {
-    gap: spacing.sm,
-  },
-  barsContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    height: 140,
-    paddingTop: 16,
-  },
-  barCol: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 4,
-    height: '100%',
-    justifyContent: 'flex-end',
-  },
-  barValueText: {
-    fontSize: 8,
-    fontWeight: '700',
-    color: colors.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  barTrack: {
-    width: 14,
-    height: 90,
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: 7,
-    justifyContent: 'flex-end',
-    overflow: 'hidden',
-  },
-  barFill: {
-    width: '100%',
-    borderRadius: 7,
-  },
-  barLabel: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: colors.textMuted,
-    textTransform: 'uppercase',
-  },
-  barLabelWeekend: {
-    color: colors.sky,
-  },
-  barDateText: {
-    fontSize: 8,
-    color: colors.textMuted,
-    fontWeight: '600',
-  },
-  targetRefRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: spacing.xs,
-  },
-  targetLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.borderMuted,
-  },
-  targetRefText: {
-    fontSize: 9,
-    color: colors.textMuted,
-    fontWeight: '600',
-  },
-  historyCard: {
-    padding: spacing.md,
-    gap: spacing.sm,
-    backgroundColor: colors.surface,
-  },
-  historyHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderMuted,
-    paddingBottom: spacing.xs,
-  },
-  historyTitle: {
-    fontSize: typography.xs.fontSize,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  historySubtitle: {
-    fontSize: 10,
-    color: colors.textMuted,
-  },
-  emptyContainer: {
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  sessionList: {
-    gap: spacing.xs,
-  },
-  sessionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderMuted,
-  },
-  sessionDateCol: {
-    width: 80,
-  },
-  sessionDateText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  sessionDayText: {
-    fontSize: 9,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  sessionModeCol: {
-    flex: 1,
-    alignItems: 'flex-start',
-    gap: 2,
-  },
-  sessionModePill: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: radius.full,
-  },
-  pillOffice: {
-    backgroundColor: colors.successSubtle,
-  },
-  pillOfficeText: {
-    color: colors.success,
-    fontSize: 8,
-    fontWeight: '800',
-  },
-  pillWfh: {
-    backgroundColor: colors.warningSubtle,
-  },
-  pillWfhText: {
-    color: colors.warning,
-    fontSize: 8,
-    fontWeight: '800',
-  },
-  pillComp: {
-    backgroundColor: colors.skySubtle,
-  },
-  pillCompText: {
-    color: colors.sky,
-    fontSize: 8,
-    fontWeight: '800',
-  },
-  sessionModePillText: {
-    fontSize: 8,
-    fontWeight: '800',
-  },
-  sessionMethodText: {
-    fontSize: 8,
-    color: colors.textMuted,
-  },
-  sessionHoursCol: {
-    alignItems: 'flex-end',
-  },
-  sessionHoursText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: colors.text,
-    fontVariant: ['tabular-nums'],
-  },
-  sessionStatusText: {
-    fontSize: 8,
-    fontWeight: '700',
-    color: colors.textMuted,
-    textTransform: 'uppercase',
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: spacing.xs,
+    },
+    backBtn: {
+      minWidth: layout.minTouchTarget,
+      minHeight: layout.minTouchTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radius.sm,
+      backgroundColor: colors.surfaceRaised,
+    },
+    headerTitleGroup: {
+      alignItems: 'center',
+    },
+    screenTitle: {
+      fontSize: typography.md.fontSize,
+      lineHeight: typography.md.lineHeight,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    screenSubtitle: {
+      fontSize: 10,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    headerRight: {
+      minWidth: layout.minTouchTarget,
+      alignItems: 'flex-end',
+      justifyContent: 'center',
+    },
+    tabContainer: {
+      flexDirection: 'row',
+      backgroundColor: colors.surfaceRaised,
+      borderRadius: radius.md,
+      padding: 3,
+      gap: 3,
+    },
+    periodTab: {
+      flex: 1,
+      paddingVertical: 8,
+      minHeight: 40,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderRadius: radius.sm,
+    },
+    periodTabActive: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+    },
+    periodTabText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.textMuted,
+    },
+    periodTabTextActive: {
+      color: colors.text,
+    },
+    dateNavigator: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    navArrowBtn: {
+      minWidth: 40,
+      minHeight: 40,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    navLabelGroup: {
+      alignItems: 'center',
+      gap: 2,
+    },
+    navLabelText: {
+      fontSize: typography.sm.fontSize,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    todayChip: {
+      paddingHorizontal: spacing.xs + 2,
+      paddingVertical: 1,
+      backgroundColor: colors.primarySubtle,
+      borderRadius: radius.full,
+    },
+    todayChipText: {
+      fontSize: 9,
+      fontWeight: '700',
+      color: colors.primary,
+    },
+    weekBannerCard: {
+      padding: spacing.md,
+      gap: spacing.xs + 2,
+      backgroundColor: colors.surface,
+    },
+    weekBannerHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-end',
+      gap: spacing.sm,
+    },
+    weekBannerValue: {
+      fontSize: 24,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    weekBannerRight: {
+      alignItems: 'flex-end',
+      gap: 2,
+      flexShrink: 1,
+    },
+    weekBannerOfficeGoal: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.text,
+      fontVariant: ['tabular-nums'],
+    },
+    weekProgressTrack: {
+      height: 6,
+      borderRadius: radius.full,
+      backgroundColor: colors.surfaceRaised,
+      overflow: 'hidden',
+    },
+    weekProgressFill: {
+      height: '100%',
+      borderRadius: radius.full,
+    },
+    kpiGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
+    },
+    kpiCard: {
+      width: '48%',
+      padding: spacing.sm,
+      gap: 2,
+      backgroundColor: colors.surface,
+    },
+    kpiLabel: {
+      fontSize: 9,
+      fontWeight: '800',
+      color: colors.textMuted,
+      letterSpacing: 0.5,
+    },
+    kpiValue: {
+      fontSize: 20,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    kpiSub: {
+      fontSize: 10,
+      color: colors.textMuted,
+      fontWeight: '600',
+    },
+    avgCard: {
+      padding: spacing.md,
+      backgroundColor: colors.surface,
+    },
+    avgRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    avgLabel: {
+      fontSize: 9,
+      fontWeight: '800',
+      color: colors.textMuted,
+      letterSpacing: 0.5,
+    },
+    avgValue: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: colors.text,
+      fontVariant: ['tabular-nums'],
+    },
+    avgBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+      backgroundColor: colors.surfaceRaised,
+      borderRadius: radius.full,
+      borderWidth: 1,
+      borderColor: colors.borderMuted,
+    },
+    avgBadgeText: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    chartCard: {
+      padding: spacing.md,
+      gap: spacing.md,
+      backgroundColor: colors.surface,
+    },
+    chartHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    chartTitleGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    chartTitle: {
+      fontSize: typography.xs.fontSize,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    chartLegend: {
+      fontSize: 10,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    chartArea: {
+      gap: spacing.sm,
+    },
+    barsContainer: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      justifyContent: 'space-between',
+      height: 140,
+      paddingTop: 16,
+    },
+    barCol: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 4,
+      height: '100%',
+      justifyContent: 'flex-end',
+    },
+    barValueText: {
+      fontSize: 8,
+      fontWeight: '700',
+      color: colors.textMuted,
+      fontVariant: ['tabular-nums'],
+    },
+    barTrack: {
+      width: 14,
+      height: 90,
+      backgroundColor: colors.surfaceRaised,
+      borderRadius: 7,
+      justifyContent: 'flex-end',
+      overflow: 'hidden',
+    },
+    barFill: {
+      width: '100%',
+      borderRadius: 7,
+    },
+    barLabel: {
+      fontSize: 9,
+      fontWeight: '700',
+      color: colors.textMuted,
+      textTransform: 'uppercase',
+    },
+    barLabelWeekend: {
+      color: colors.sky,
+    },
+    barDateText: {
+      fontSize: 8,
+      color: colors.textMuted,
+      fontWeight: '600',
+    },
+    targetRefRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingTop: spacing.xs,
+    },
+    targetLine: {
+      flex: 1,
+      height: 1,
+      backgroundColor: colors.borderMuted,
+    },
+    targetRefText: {
+      fontSize: 9,
+      color: colors.textMuted,
+      fontWeight: '600',
+    },
+    historyCard: {
+      padding: spacing.md,
+      gap: spacing.sm,
+      backgroundColor: colors.surface,
+    },
+    historyHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderMuted,
+      paddingBottom: spacing.xs,
+    },
+    historyTitle: {
+      fontSize: typography.xs.fontSize,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    historySubtitle: {
+      fontSize: 10,
+      color: colors.textMuted,
+    },
+    emptyContainer: {
+      paddingVertical: spacing.md,
+      alignItems: 'center',
+    },
+    emptyText: {
+      fontSize: 11,
+      color: colors.textMuted,
+    },
+    sessionList: {
+      gap: spacing.xs,
+    },
+    sessionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 6,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderMuted,
+    },
+    sessionDateCol: {
+      width: 80,
+    },
+    sessionDateText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    sessionDayText: {
+      fontSize: 9,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    sessionModeCol: {
+      flex: 1,
+      alignItems: 'flex-start',
+      gap: 2,
+    },
+    sessionPillsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    sessionModePill: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: radius.full,
+    },
+    pillOffice: {
+      backgroundColor: colors.successSubtle,
+    },
+    pillOfficeText: {
+      color: colors.success,
+      fontSize: 8,
+      fontWeight: '800',
+    },
+    pillWfh: {
+      backgroundColor: colors.warningSubtle,
+    },
+    pillWfhText: {
+      color: colors.warning,
+      fontSize: 8,
+      fontWeight: '800',
+    },
+    pillComp: {
+      backgroundColor: colors.skySubtle,
+    },
+    pillCompText: {
+      color: colors.sky,
+      fontSize: 8,
+      fontWeight: '800',
+    },
+    pillAnomaly: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: radius.full,
+      backgroundColor: colors.dangerSubtle,
+    },
+    pillAnomalyText: {
+      color: colors.danger,
+      fontSize: 8,
+      fontWeight: '800',
+    },
+    sessionModePillText: {
+      fontSize: 8,
+      fontWeight: '800',
+    },
+    sessionMethodText: {
+      fontSize: 8,
+      color: colors.textMuted,
+    },
+    sessionHoursCol: {
+      alignItems: 'flex-end',
+    },
+    sessionHoursText: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: colors.text,
+      fontVariant: ['tabular-nums'],
+    },
+    sessionStatusText: {
+      fontSize: 8,
+      fontWeight: '700',
+      color: colors.textMuted,
+      textTransform: 'uppercase',
+    },
+  })
+}

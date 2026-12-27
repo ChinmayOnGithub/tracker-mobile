@@ -1,11 +1,16 @@
+import { useMemo } from 'react'
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
-import { colors, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { spacing, typography, type ThemeColors } from '@/theme/tokens'
 
 export interface LoadingStateProps {
   message?: string
 }
 
 export function LoadingState({ message = 'Loading...' }: LoadingStateProps) {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
+
   return (
     <View
       accessibilityLabel={message}
@@ -18,17 +23,19 @@ export function LoadingState({ message = 'Loading...' }: LoadingStateProps) {
   )
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-    gap: spacing.md,
-  },
-  message: {
-    color: colors.textMuted,
-    fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: spacing.xl,
+      gap: spacing.md,
+    },
+    message: {
+      color: colors.textMuted,
+      fontSize: typography.sm.fontSize,
+      lineHeight: typography.sm.lineHeight,
+    },
+  })
+}

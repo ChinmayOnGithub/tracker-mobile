@@ -7,7 +7,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { useTheme } from '@/theme/ThemeContext'
-import { colors, radius, spacing } from '@/theme/tokens'
+import { radius, spacing } from '@/theme/tokens'
 
 export interface CardProps extends PropsWithChildren {
   style?: StyleProp<ViewStyle>
@@ -71,8 +71,6 @@ export function Card({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
     borderWidth: 1,
     borderRadius: radius.md,
     padding: spacing.md,
@@ -80,10 +78,6 @@ const styles = StyleSheet.create({
   },
   interactive: {
     minHeight: 48,
-  },
-  pressed: {
-    backgroundColor: colors.surfaceRaised,
-    opacity: 0.9,
   },
   disabled: {
     opacity: 0.5,

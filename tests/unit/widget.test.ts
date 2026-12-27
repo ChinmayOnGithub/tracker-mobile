@@ -3,9 +3,11 @@ import { describe, it, expect, mock } from 'bun:test'
 mock.module('react-native', () => ({
   Platform: { OS: 'android' },
   NativeModules: { TrackerWidgetModule: null },
+  useColorScheme: () => 'dark',
+  StyleSheet: { create: (s: unknown) => s },
 }))
 
-import { sanitizeWidgetSnapshot, createEmptyWidgetSnapshot, createWidgetDeepLink } from '@/domain/widget'
+const { sanitizeWidgetSnapshot, createEmptyWidgetSnapshot, createWidgetDeepLink } = await import('@/domain/widget')
 
 describe('Android Work & Today Widget Domain', () => {
   it('sanitizes and preserves rich work tracker widget fields', () => {

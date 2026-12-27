@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { useTheme } from '@/theme/ThemeContext'
-import { colors, layout, radius, spacing, typography } from '@/theme/tokens'
+import { layout, radius, spacing, typography } from '@/theme/tokens'
 
 export interface InputProps extends TextInputProps {
   label?: string
@@ -68,11 +68,11 @@ export function Input({
         ) : null}
       </View>
       {error ? (
-        <Text accessibilityRole="alert" style={styles.errorText}>
+        <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.danger }]}>
           {error}
         </Text>
       ) : helperText ? (
-        <Text style={styles.helperText}>{helperText}</Text>
+        <Text style={[styles.helperText, { color: colors.textMuted }]}>{helperText}</Text>
       ) : null}
     </View>
   )
@@ -83,7 +83,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   label: {
-    color: colors.text,
     fontSize: typography.sm.fontSize,
     lineHeight: typography.sm.lineHeight,
     fontWeight: '600',
@@ -91,15 +90,12 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
     borderWidth: 1,
     borderRadius: radius.md,
     minHeight: layout.minTouchTarget,
   },
   input: {
     flex: 1,
-    color: colors.text,
     fontSize: typography.base.fontSize,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
@@ -109,20 +105,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  inputFocused: {
-    borderColor: colors.primary,
-  },
-  inputError: {
-    borderColor: colors.danger,
-  },
   errorText: {
-    color: colors.danger,
     fontSize: typography.xs.fontSize,
     lineHeight: typography.xs.lineHeight,
     fontWeight: '500',
   },
   helperText: {
-    color: colors.textMuted,
     fontSize: typography.xs.fontSize,
     lineHeight: typography.xs.lineHeight,
   },

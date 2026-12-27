@@ -2,7 +2,8 @@ import React from 'react'
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 import { TrackerIcon, type TrackerIconName } from '@/components/TrackerIcon'
 import { resolveSymbol } from '../symbol-registry'
-import { colors, normalizeColor, radius } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { normalizeColor, radius } from '@/theme/tokens'
 
 export interface ActivitySymbolBadgeProps {
   symbol?: string | null
@@ -24,6 +25,7 @@ export function ActivitySymbolBadge({
   size = 'md',
   style,
 }: ActivitySymbolBadgeProps) {
+  const { colors } = useTheme()
   const resolved = resolveSymbol(symbol)
   const config = SIZE_MAP[size]
   const accent = normalizeColor(color, colors.coral)

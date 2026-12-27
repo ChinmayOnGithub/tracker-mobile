@@ -11,7 +11,7 @@ import {
 } from 'react-native'
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context'
 import { useTheme } from '@/theme/ThemeContext'
-import { colors, spacing } from '@/theme/tokens'
+import { spacing } from '@/theme/tokens'
 
 export interface ScreenProps extends PropsWithChildren {
   scrollable?: boolean
@@ -75,7 +75,6 @@ export function Screen({
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   keyboard: {
     flex: 1,

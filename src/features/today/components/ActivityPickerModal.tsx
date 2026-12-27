@@ -10,6 +10,7 @@ import {
 } from 'react-native'
 import type { ActivityTemplate } from '@/api/client'
 import { TrackerIcon } from '@/components/TrackerIcon'
+import { isAdhocTask } from '@/domain/activity'
 import { radius, spacing, typography } from '@/theme/tokens'
 import { useTheme } from '@/theme/ThemeContext'
 
@@ -34,7 +35,9 @@ export function ActivityPickerModal({
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
 
   const activeTemplates = useMemo(() => {
-    return templates.filter((t) => t.isActive && !('deletedAt' in t && t.deletedAt))
+    return templates.filter(
+      (t) => t.isActive && !('deletedAt' in t && t.deletedAt) && !isAdhocTask(t)
+    )
   }, [templates])
 
   const categories = useMemo(() => {

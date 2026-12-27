@@ -74,7 +74,7 @@ export function SearchScreen() {
   const handleResultPress = useCallback((item: SearchResult) => {
     switch (item.entityType) {
       case 'activity_template':
-        router.push('/(app)/(tabs)/activities')
+        router.push('/(app)/activities')
         break
       case 'activity_log':
       case 'task':
@@ -84,7 +84,7 @@ export function SearchScreen() {
         router.push('/(app)/(tabs)/notes')
         break
       case 'journal':
-        router.push('/(app)/(tabs)/journal')
+        router.push('/(app)/journal')
         break
       case 'calendar_event':
         router.push('/(app)/(tabs)/calendar')

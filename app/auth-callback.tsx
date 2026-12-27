@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useAuth } from '@/auth/AuthProvider'
@@ -6,9 +6,12 @@ import { trackerApi } from '@/api/client'
 import { Button } from '@/components/Button'
 import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
-import { colors, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { spacing, typography, type ThemeColors } from '@/theme/tokens'
 
 export default function AuthCallbackRoute() {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
   const params = useLocalSearchParams<{
     token?: string
     username?: string
@@ -101,27 +104,29 @@ export default function AuthCallbackRoute() {
   )
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: spacing.lg,
-    gap: spacing.md,
-  },
-  errorTitle: {
-    fontSize: typography.xl.fontSize,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  errorMessage: {
-    fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
-    color: colors.textMuted,
-    textAlign: 'center',
-  },
-  backButton: {
-    marginTop: spacing.md,
-    backgroundColor: colors.coral,
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: spacing.lg,
+      gap: spacing.md,
+    },
+    errorTitle: {
+      fontSize: typography.xl.fontSize,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    errorMessage: {
+      fontSize: typography.sm.fontSize,
+      lineHeight: typography.sm.lineHeight,
+      color: colors.textMuted,
+      textAlign: 'center',
+    },
+    backButton: {
+      marginTop: spacing.md,
+      backgroundColor: colors.primary,
+    },
+  })
+}

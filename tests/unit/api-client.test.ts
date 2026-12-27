@@ -9,6 +9,9 @@ mock.module('expo-secure-store', () => ({
 
 mock.module('react-native', () => ({
   Platform: { OS: 'ios' },
+  StyleSheet: { create: (s: unknown) => s },
+  useColorScheme: () => 'dark',
+  NativeModules: { TrackerWidgetModule: null },
 }))
 
 // Import after mocks are registered
@@ -46,5 +49,13 @@ describe('API Client', () => {
     expect(typeof trackerApi.finishWorkSession).toBe('function')
     expect(typeof trackerApi.logManualWorkSession).toBe('function')
     expect(typeof trackerApi.deleteWorkSession).toBe('function')
+  })
+
+  it('exposes bin single and batch action methods plus billing endpoint', () => {
+    expect(typeof trackerApi.getBinItems).toBe('function')
+    expect(typeof trackerApi.restoreBinItem).toBe('function')
+    expect(typeof trackerApi.deleteBinItem).toBe('function')
+    expect(typeof trackerApi.batchBinAction).toBe('function')
+    expect(typeof trackerApi.getBilling).toBe('function')
   })
 })

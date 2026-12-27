@@ -69,7 +69,7 @@ export const darkPalette = {
   borderMuted: '#1b2027',
   text: '#f8fafc',
   textMuted: '#94a3b8',
-  textSubtle: '#64748b',
+  textSubtle: '#8b9bb0',
   white: '#ffffff',
 
   // Canonical Tracker Brand
@@ -110,8 +110,8 @@ export const lightPalette = {
   border: '#e2e8f0',
   borderMuted: '#cbd5e1',
   text: '#0f172a',
-  textMuted: '#64748b',
-  textSubtle: '#94a3b8',
+  textMuted: '#475569',
+  textSubtle: '#526075',
   white: '#ffffff',
 
   // Canonical Tracker Brand
@@ -161,7 +161,10 @@ export function createThemeColors(
   }
 }
 
-// Canonical static colors export for backward compatibility
+/**
+ * @deprecated Do not import static `colors` in UI components or screens (fixed to darkPalette).
+ * Use `const { colors } = useTheme()` instead.
+ */
 export const colors = darkPalette
 
 export const paletteColors = [

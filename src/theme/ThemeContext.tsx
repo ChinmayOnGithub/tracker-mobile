@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useColorScheme } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import {
@@ -19,6 +19,7 @@ export interface ThemeContextValue {
   accent: AccentKey
   colors: ThemeColors
   isDark: boolean
+  isLoaded: boolean
   setMode: (mode: ThemeMode) => void
   setAccent: (accent: AccentKey) => void
 }
@@ -29,6 +30,7 @@ const ThemeContext = createContext<ThemeContextValue>({
   accent: 'coral',
   colors: darkPalette,
   isDark: true,
+  isLoaded: true,
   setMode: () => {},
   setAccent: () => {},
 })
@@ -37,16 +39,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemColorScheme = useColorScheme?.() ?? 'dark'
   const [mode, setModeState] = useState<ThemeMode>('system')
   const [accent, setAccentState] = useState<AccentKey>('coral')
+  const [isLoaded, setIsLoaded] = useState(false)
 
   useEffect(() => {
     let active = true
     async function loadPreferences() {
       try {
-        const savedMode = await SecureStore.getItemAsync(THEME_MODE_KEY)
+        const [savedMode, savedAccent] = await Promise.all([
+          SecureStore.getItemAsync(THEME_MODE_KEY),
+          SecureStore.getItemAsync(ACCENT_KEY),
+        ])
         if (active && (savedMode === 'dark' || savedMode === 'light' || savedMode === 'system')) {
           setModeState(savedMode)
         }
-        const savedAccent = await SecureStore.getItemAsync(ACCENT_KEY)
         if (
           active &&
           savedAccent &&
@@ -56,6 +61,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {
         // Fallback for non-native or test environments
+      } finally {
+        if (active) setIsLoaded(true)
       }
     }
     void loadPreferences()
@@ -64,37 +71,34 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  const setMode = (newMode: ThemeMode) => {
+  const setMode = useCallback((newMode: ThemeMode) => {
     setModeState(newMode)
     SecureStore.setItemAsync(THEME_MODE_KEY, newMode).catch(() => {})
-  }
+  }, [])
 
-  const setAccent = (newAccent: AccentKey) => {
+  const setAccent = useCallback((newAccent: AccentKey) => {
     setAccentState(newAccent)
     SecureStore.setItemAsync(ACCENT_KEY, newAccent).catch(() => {})
-  }
+  }, [])
 
   const resolvedMode: 'dark' | 'light' =
     mode === 'system' ? (systemColorScheme === 'light' ? 'light' : 'dark') : mode
 
-  const colors = createThemeColors(resolvedMode, accent)
-  const isDark = resolvedMode === 'dark'
-
-  return (
-    <ThemeContext.Provider
-      value={{
-        mode,
-        resolvedMode,
-        accent,
-        colors,
-        isDark,
-        setMode,
-        setAccent,
-      }}
-    >
-      {children}
-    </ThemeContext.Provider>
+  const value = useMemo<ThemeContextValue>(
+    () => ({
+      mode,
+      resolvedMode,
+      accent,
+      colors: createThemeColors(resolvedMode, accent),
+      isDark: resolvedMode === 'dark',
+      isLoaded,
+      setMode,
+      setAccent,
+    }),
+    [mode, resolvedMode, accent, isLoaded, setMode, setAccent]
   )
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 
 export function useTheme(): ThemeContextValue {

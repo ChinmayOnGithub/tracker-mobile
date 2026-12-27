@@ -1,5 +1,7 @@
+import { useMemo } from 'react'
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
-import { colors, radius, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { radius, spacing, typography } from '@/theme/tokens'
 
 export type ActivityStatus = 'done' | 'cleared' | 'postponed' | 'canceled' | 'open'
 
@@ -9,9 +11,10 @@ export interface StatusBadgeProps {
 }
 
 export function StatusBadge({ status, style }: StatusBadgeProps) {
+  const { colors } = useTheme()
   const normalized = status.toLowerCase()
 
-  const config = (() => {
+  const config = useMemo(() => {
     switch (normalized) {
       case 'done':
         return {
@@ -42,7 +45,7 @@ export function StatusBadge({ status, style }: StatusBadgeProps) {
           border: colors.border,
         }
     }
-  })()
+  }, [normalized, colors])
 
   return (
     <View

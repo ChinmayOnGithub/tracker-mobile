@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { useTheme } from '@/theme/ThemeContext'
-import { colors, layout, radius, spacing, typography } from '@/theme/tokens'
+import { layout, radius, spacing, typography } from '@/theme/tokens'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost' | 'outline'
 export type ButtonSize = 'sm' | 'md' | 'lg'
@@ -119,41 +119,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     minHeight: layout.minTouchTarget,
   },
-  primary: {
-    backgroundColor: colors.primary,
-  },
-  primary_pressed: {
-    backgroundColor: colors.primaryHover,
-  },
-  secondary: {
-    backgroundColor: colors.surfaceRaised,
-    borderColor: colors.border,
-    borderWidth: 1,
-  },
-  secondary_pressed: {
-    backgroundColor: colors.border,
-  },
-  destructive: {
-    backgroundColor: colors.danger,
-  },
-  destructive_pressed: {
-    opacity: 0.85,
-  },
-  ghost: {
-    backgroundColor: 'transparent',
-  },
-  ghost_pressed: {
-    backgroundColor: colors.primarySubtle,
-  },
-  outline: {
-    backgroundColor: 'transparent',
-    borderColor: colors.border,
-    borderWidth: 1,
-  },
-  outline_pressed: {
-    backgroundColor: colors.surfaceRaised,
-    borderColor: colors.textMuted,
-  },
   size_sm: {
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
@@ -172,21 +137,6 @@ const styles = StyleSheet.create({
   label: {
     fontWeight: '700',
     textAlign: 'center',
-  },
-  label_primary: {
-    color: colors.white,
-  },
-  label_secondary: {
-    color: colors.text,
-  },
-  label_outline: {
-    color: colors.text,
-  },
-  label_destructive: {
-    color: colors.white,
-  },
-  label_ghost: {
-    color: colors.primary,
   },
   label_size_sm: {
     fontSize: typography.sm.fontSize,

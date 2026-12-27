@@ -19,14 +19,16 @@ import {
 import { Card } from '@/components/Card'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorView } from '@/components/ErrorView'
+import { InlineNotice } from '@/components/InlineNotice'
 import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { CalendarRepository, type LocalCalendarEvent } from '@/db/repository'
-import { normalizeColor, radius, spacing, typography } from '@/theme/tokens'
+import { normalizeColor, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
+import { detectWorkAnomalies, formatWeekRangeLabel } from '@/features/work/workSummary'
 import { useTheme } from '@/theme/ThemeContext'
 import { useDateContext } from '@/context/DateContext'
-import { addDays, formatDisplayDate, todayYmd } from '@/utils/date'
+import { formatDisplayDate } from '@/utils/date'
 import { fastCache } from '@/utils/dataCache'
 import { appEvents } from '@/utils/events'
 
@@ -41,6 +43,8 @@ export interface CalendarWorkStats {
   totalHours: number
   weeklyGoal: number
   goalMet: boolean
+  hasAnomalies: boolean
+  anomalySummary: string | null
   remaining: number
   progressPercent: number
 }
@@ -79,7 +83,9 @@ export function CalendarScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [syncing, setSyncing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [offlineNotice, setOfflineNotice] = useState<string | null>(null)
+  const [syncError, setSyncError] = useState<string | null>(null)
   const [syncSuccess, setSyncSuccess] = useState<string | null>(null)
 
   // Current year and month from selectedDate
@@ -99,7 +105,8 @@ export function CalendarScreen() {
 
   const loadData = useCallback(async (isPull = false) => {
     if (isPull) setRefreshing(true)
-    setError(null)
+    setLoadError(null)
+    setOfflineNotice(null)
 
     // Check fastCache / SQLite first for instant 0ms render
     let hasLocalData = false
@@ -248,14 +255,18 @@ export function CalendarScreen() {
       try {
         const workRes = await trackerApi.getWorkSession(selectedDate, undefined, undefined, true)
         const weekDates = workRes.weekDates || []
-        const startLabel = weekDates[0] ? formatRangeDate(weekDates[0]) : ''
-        const endLabel = weekDates[6] ? formatRangeDate(weekDates[6]) : ''
-        const rangeLabel = startLabel && endLabel ? `${startLabel} – ${endLabel}` : 'This Week'
+        const rangeLabel =
+          weekDates.length >= 7
+            ? formatWeekRangeLabel(weekDates[0], weekDates[6])
+            : weekDates[0] && weekDates[6]
+              ? `${formatRangeDate(weekDates[0])} – ${formatRangeDate(weekDates[6])}`
+              : 'This Week'
 
         const officeHours = workRes.weeklyOfficeHours ?? 0
         const wfhHours = workRes.weeklyWfhHours ?? 0
         const totalHours = workRes.weeklyTotalHours ?? officeHours + wfhHours
         const weeklyGoal = workRes.weeklyGoal ?? 40
+        const anomalies = detectWorkAnomalies(workRes.weekSessions ?? [], workRes.activeSession)
         const goalMet = officeHours >= weeklyGoal
         const remaining = Math.max(0, weeklyGoal - officeHours)
         const progressPercent = weeklyGoal > 0
@@ -269,6 +280,8 @@ export function CalendarScreen() {
           totalHours,
           weeklyGoal,
           goalMet,
+          hasAnomalies: anomalies.hasAnomalies,
+          anomalySummary: anomalies.summaryMessage,
           remaining,
           progressPercent,
         })
@@ -276,7 +289,7 @@ export function CalendarScreen() {
         // Non-fatal if work stats fail to load offline
       }
     } catch (err) {
-      // Fallback to SQLite cached events on network error
+      // Fallback to SQLite cached events on network error without wiping cached calendar UI.
       try {
         if (viewMode === 'day') {
           const cached = await calendarRepo.getByDate(selectedDate)
@@ -306,13 +319,21 @@ export function CalendarScreen() {
               isLeave: false,
               leaveDetails: null,
             })
-            setError('Showing cached offline calendar.')
+            setOfflineNotice('Showing locally cached events while offline.')
             return
           }
         }
-        setError(err instanceof Error ? err.message : 'Unable to load calendar data.')
+        if (hasLocalData) {
+          setOfflineNotice('Showing cached calendar data. Pull down to refresh.')
+        } else {
+          setLoadError(err instanceof Error ? err.message : 'Unable to load calendar data.')
+        }
       } catch {
-        setError(err instanceof Error ? err.message : 'Unable to load calendar data.')
+        if (hasLocalData) {
+          setOfflineNotice('Showing cached calendar data. Pull down to refresh.')
+        } else {
+          setLoadError(err instanceof Error ? err.message : 'Unable to load calendar data.')
+        }
       }
     } finally {
       setLoading(false)
@@ -353,48 +374,17 @@ export function CalendarScreen() {
 
   async function handleGoogleSync() {
     setSyncing(true)
-    setError(null)
+    setSyncError(null)
     setSyncSuccess(null)
     try {
       await trackerApi.syncCalendar()
       setSyncSuccess('Google Calendar synchronized successfully.')
       void loadData()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Calendar synchronization failed.')
+      setSyncError(err instanceof Error ? err.message : 'Calendar synchronization failed.')
     } finally {
       setSyncing(false)
     }
-  }
-
-  // Navigation handlers
-  function handlePrev() {
-    if (viewMode === 'month') {
-      const prevDate = new Date(Date.UTC(currentYear, currentMonth - 2, 1))
-      const y = prevDate.getUTCFullYear()
-      const m = String(prevDate.getUTCMonth() + 1).padStart(2, '0')
-      setSelectedDate(`${y}-${m}-01`)
-    } else if (viewMode === 'week') {
-      setSelectedDate((d) => addDays(d, -7))
-    } else {
-      setSelectedDate((d) => addDays(d, -1))
-    }
-  }
-
-  function handleNext() {
-    if (viewMode === 'month') {
-      const nextDate = new Date(Date.UTC(currentYear, currentMonth, 1))
-      const y = nextDate.getUTCFullYear()
-      const m = String(nextDate.getUTCMonth() + 1).padStart(2, '0')
-      setSelectedDate(`${y}-${m}-01`)
-    } else if (viewMode === 'week') {
-      setSelectedDate((d) => addDays(d, 7))
-    } else {
-      setSelectedDate((d) => addDays(d, 1))
-    }
-  }
-
-  function handleGoToday() {
-    setSelectedDate(today)
   }
 
   // Build Month Grid Cells
@@ -763,11 +753,27 @@ export function CalendarScreen() {
                 Work Summary ({workStats.rangeLabel})
               </Text>
             </View>
-            <View style={[styles.workBannerBadge, workStats.goalMet && styles.workBannerBadgeSuccess]}>
-              <Text style={[styles.workBannerBadgeText, workStats.goalMet && styles.workBannerBadgeTextSuccess]}>
-                {workStats.goalMet
-                  ? '🎉 Weekly Goal Met!'
-                  : `${workStats.remaining.toFixed(1)}h remaining`}
+            <View
+              style={[
+                styles.workBannerBadge,
+                workStats.hasAnomalies
+                  ? { backgroundColor: colors.warningSubtle, borderColor: colors.warning }
+                  : workStats.goalMet && styles.workBannerBadgeSuccess,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.workBannerBadgeText,
+                  workStats.hasAnomalies
+                    ? { color: colors.warning }
+                    : workStats.goalMet && styles.workBannerBadgeTextSuccess,
+                ]}
+              >
+                {workStats.hasAnomalies && workStats.goalMet
+                  ? 'Review >24h Anomaly'
+                  : workStats.goalMet
+                    ? 'Weekly Goal Met'
+                    : `${workStats.remaining.toFixed(1)}h remaining`}
               </Text>
             </View>
           </View>
@@ -799,20 +805,47 @@ export function CalendarScreen() {
                     outputRange: ['0%', '100%'],
                     extrapolate: 'clamp',
                   }),
-                  backgroundColor: workStats.goalMet ? colors.success : colors.primary,
+                  backgroundColor: workStats.hasAnomalies
+                    ? colors.warning
+                    : workStats.goalMet
+                      ? colors.success
+                      : colors.primary,
                 },
               ]}
             />
           </View>
+          {workStats.hasAnomalies && workStats.anomalySummary ? (
+            <Text style={[styles.workBannerWfhText, { color: colors.warning }]}>
+              {workStats.anomalySummary}
+            </Text>
+          ) : null}
         </Pressable>
       ) : null}
 
-      {error ? <ErrorView message={error} /> : null}
+      {syncError ? (
+        <InlineNotice
+          tone="warning"
+          title="Google Calendar sync failed"
+          message={syncError}
+          actionLabel="Retry"
+          onAction={() => void handleGoogleSync()}
+        />
+      ) : null}
+
+      {offlineNotice ? (
+        <InlineNotice
+          tone="info"
+          title="Showing cached calendar"
+          message={offlineNotice}
+          actionLabel="Retry"
+          onAction={() => void loadData(true)}
+        />
+      ) : null}
+
+      {loadError ? <ErrorView message={loadError} onRetry={() => void loadData(true)} /> : null}
 
       {syncSuccess ? (
-        <View style={styles.successBanner}>
-          <Text style={styles.successText}>{syncSuccess}</Text>
-        </View>
+        <InlineNotice tone="success" title="Google Calendar synced" message={syncSuccess} />
       ) : null}
 
       {/* Main Content Area */}
@@ -829,7 +862,7 @@ export function CalendarScreen() {
   )
 }
 
-const createStyles = (colors: any) => StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   header: {
     gap: spacing.sm,
     marginBottom: spacing.md,
@@ -922,20 +955,6 @@ const createStyles = (colors: any) => StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radius.sm,
     textTransform: 'uppercase',
-  },
-  successBanner: {
-    backgroundColor: colors.successSubtle,
-    borderColor: colors.success,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.sm,
-    marginBottom: spacing.sm,
-  },
-  successText: {
-    fontSize: typography.xs.fontSize,
-    color: colors.success,
-    fontWeight: '600',
-    textAlign: 'center',
   },
   scrollContent: {
     paddingBottom: spacing.xl,

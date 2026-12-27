@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import * as ExpoLinking from 'expo-linking'
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
@@ -10,7 +10,8 @@ import { Button } from '@/components/Button'
 import { ErrorView } from '@/components/ErrorView'
 import { Input } from '@/components/Input'
 import { Screen } from '@/components/Screen'
-import { colors, radius, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 
 function GoogleIcon() {
   return (
@@ -24,6 +25,8 @@ function GoogleIcon() {
 }
 
 export function LoginScreen() {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
   const { login, register } = useAuth()
   const [isRegisterMode, setIsRegisterMode] = useState(false)
   const [username, setUsername] = useState('')
@@ -284,196 +287,198 @@ export function LoginScreen() {
   )
 }
 
-const styles = StyleSheet.create({
-  brandContainer: {
-    alignItems: 'center',
-    marginTop: spacing.xl,
-    marginBottom: spacing.lg,
-    gap: spacing.xs,
-  },
-  logoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  logoBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.coral, // Canonical Tracker brand coral
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  logoInnerDot: {
-    position: 'absolute',
-    left: 6,
-    top: 6,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: colors.coralHover,
-  },
-  logoCutout: {
-    position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: colors.background,
-  },
-  brandTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -0.5,
-  },
-  brandTagline: {
-    fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
-    color: colors.textMuted,
-    textAlign: 'center',
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  tabContainer: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    marginBottom: spacing.xs,
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: spacing.sm + 2,
-    alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-    marginBottom: -1,
-  },
-  tabActive: {
-    borderBottomColor: colors.coral,
-  },
-  tabText: {
-    fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  tabTextActive: {
-    color: colors.text,
-    fontWeight: '700',
-  },
-  form: {
-    gap: spacing.md,
-  },
-  togglePasswordText: {
-    fontSize: typography.xs.fontSize,
-    lineHeight: typography.xs.lineHeight,
-    color: colors.primary,
-    fontWeight: '600',
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-  },
-  submitButton: {
-    marginTop: spacing.xs,
-    backgroundColor: colors.coral,
-  },
-  googleButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.surfaceRaised,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    height: 48,
-    paddingHorizontal: spacing.md,
-    marginTop: spacing.xs,
-  },
-  googleButtonPressed: {
-    backgroundColor: colors.surface,
-    opacity: 0.9,
-  },
-  googleButtonText: {
-    fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginVertical: spacing.xs,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  dividerText: {
-    fontSize: typography.xs.fontSize,
-    fontWeight: '600',
-    color: colors.textMuted,
-    letterSpacing: 0.5,
-  },
-  savedSection: {
-    gap: spacing.xs,
-    marginBottom: spacing.xs,
-  },
-  savedTitle: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.textMuted,
-    letterSpacing: 0.8,
-  },
-  savedList: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
-  savedChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius.full,
-    paddingLeft: spacing.sm + 2,
-    paddingRight: spacing.xs,
-    paddingVertical: 5,
-    gap: 4,
-  },
-  savedChipActive: {
-    backgroundColor: colors.primarySubtle,
-    borderColor: colors.primary,
-  },
-  savedChipMain: {
-    paddingVertical: 2,
-  },
-  savedChipText: {
-    fontSize: typography.xs.fontSize,
-    fontWeight: '600',
-    color: colors.text,
-  },
-  savedChipTextActive: {
-    color: colors.primary,
-  },
-  savedRemoveBtn: {
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-  },
-  savedRemoveText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.textMuted,
-    lineHeight: 16,
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    brandContainer: {
+      alignItems: 'center',
+      marginTop: spacing.xl,
+      marginBottom: spacing.lg,
+      gap: spacing.xs,
+    },
+    logoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    logoBadge: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.coral, // Canonical Tracker brand coral
+      position: 'relative',
+      overflow: 'hidden',
+    },
+    logoInnerDot: {
+      position: 'absolute',
+      left: 6,
+      top: 6,
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+      backgroundColor: colors.coralHover,
+    },
+    logoCutout: {
+      position: 'absolute',
+      bottom: -2,
+      right: -2,
+      width: 16,
+      height: 16,
+      borderRadius: 8,
+      backgroundColor: colors.background,
+    },
+    brandTitle: {
+      fontSize: 28,
+      fontWeight: '800',
+      color: colors.text,
+      letterSpacing: -0.5,
+    },
+    brandTagline: {
+      fontSize: typography.sm.fontSize,
+      lineHeight: typography.sm.lineHeight,
+      color: colors.textMuted,
+      textAlign: 'center',
+    },
+    card: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: radius.lg,
+      padding: spacing.lg,
+      gap: spacing.md,
+    },
+    tabContainer: {
+      flexDirection: 'row',
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+      marginBottom: spacing.xs,
+    },
+    tab: {
+      flex: 1,
+      paddingVertical: spacing.sm + 2,
+      alignItems: 'center',
+      borderBottomWidth: 2,
+      borderBottomColor: 'transparent',
+      marginBottom: -1,
+    },
+    tabActive: {
+      borderBottomColor: colors.coral,
+    },
+    tabText: {
+      fontSize: typography.sm.fontSize,
+      lineHeight: typography.sm.lineHeight,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    tabTextActive: {
+      color: colors.text,
+      fontWeight: '700',
+    },
+    form: {
+      gap: spacing.md,
+    },
+    togglePasswordText: {
+      fontSize: typography.xs.fontSize,
+      lineHeight: typography.xs.lineHeight,
+      color: colors.primary,
+      fontWeight: '600',
+      paddingVertical: 4,
+      paddingHorizontal: 8,
+    },
+    submitButton: {
+      marginTop: spacing.xs,
+      backgroundColor: colors.coral,
+    },
+    googleButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      backgroundColor: colors.surfaceRaised,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: radius.md,
+      height: 48,
+      paddingHorizontal: spacing.md,
+      marginTop: spacing.xs,
+    },
+    googleButtonPressed: {
+      backgroundColor: colors.surface,
+      opacity: 0.9,
+    },
+    googleButtonText: {
+      fontSize: typography.sm.fontSize,
+      lineHeight: typography.sm.lineHeight,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    dividerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginVertical: spacing.xs,
+    },
+    dividerLine: {
+      flex: 1,
+      height: 1,
+      backgroundColor: colors.border,
+    },
+    dividerText: {
+      fontSize: typography.xs.fontSize,
+      fontWeight: '600',
+      color: colors.textMuted,
+      letterSpacing: 0.5,
+    },
+    savedSection: {
+      gap: spacing.xs,
+      marginBottom: spacing.xs,
+    },
+    savedTitle: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: colors.textMuted,
+      letterSpacing: 0.8,
+    },
+    savedList: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
+    },
+    savedChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: radius.full,
+      paddingLeft: spacing.sm + 2,
+      paddingRight: spacing.xs,
+      paddingVertical: 5,
+      gap: 4,
+    },
+    savedChipActive: {
+      backgroundColor: colors.primarySubtle,
+      borderColor: colors.primary,
+    },
+    savedChipMain: {
+      paddingVertical: 2,
+    },
+    savedChipText: {
+      fontSize: typography.xs.fontSize,
+      fontWeight: '600',
+      color: colors.text,
+    },
+    savedChipTextActive: {
+      color: colors.primary,
+    },
+    savedRemoveBtn: {
+      paddingHorizontal: 4,
+      paddingVertical: 2,
+    },
+    savedRemoveText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.textMuted,
+      lineHeight: 16,
+    },
+  })
+}

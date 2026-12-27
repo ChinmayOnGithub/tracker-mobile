@@ -1,5 +1,7 @@
+import { useMemo } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { colors, radius, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { Button } from './Button'
 
 export interface ErrorViewProps {
@@ -13,6 +15,9 @@ export function ErrorView({
   title = 'Something went wrong',
   onRetry,
 }: ErrorViewProps) {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
+
   return (
     <View accessibilityRole="alert" style={styles.card}>
       <Text style={styles.title}>{title}</Text>
@@ -30,28 +35,30 @@ export function ErrorView({
   )
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.danger,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  title: {
-    color: colors.danger,
-    fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
-    fontWeight: '700',
-  },
-  message: {
-    color: colors.textMuted,
-    fontSize: typography.xs.fontSize,
-    lineHeight: typography.xs.lineHeight,
-  },
-  button: {
-    marginTop: spacing.xs,
-    alignSelf: 'flex-start',
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    card: {
+      backgroundColor: colors.surface,
+      borderColor: colors.danger,
+      borderWidth: 1,
+      borderRadius: radius.md,
+      padding: spacing.md,
+      gap: spacing.xs,
+    },
+    title: {
+      color: colors.danger,
+      fontSize: typography.sm.fontSize,
+      lineHeight: typography.sm.lineHeight,
+      fontWeight: '700',
+    },
+    message: {
+      color: colors.textMuted,
+      fontSize: typography.xs.fontSize,
+      lineHeight: typography.xs.lineHeight,
+    },
+    button: {
+      marginTop: spacing.xs,
+      alignSelf: 'flex-start',
+    },
+  })
+}

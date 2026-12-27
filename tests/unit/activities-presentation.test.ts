@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { ActivityTemplate, CreateTemplateInput } from '@/api/client'
+import { filterPersistentActivities, isAdhocTask } from '@/domain/activity'
 import { paletteColors } from '@/theme/tokens'
 
 describe('Activities Filter & Presentation Logic', () => {
@@ -95,5 +96,60 @@ describe('Activities Filter & Presentation Logic', () => {
       valid: true,
       error: null,
     })
+  })
+
+  it('strictly excludes ad-hoc and one-time tasks from persistent activities', () => {
+    const quickDailyTask: ActivityTemplate = {
+      id: 'task-1',
+      name: 'Buy groceries today',
+      category: 'general',
+      type: 'TASK',
+      icon: 'check',
+      isActive: true,
+      recurrenceType: 'one_time',
+      color: paletteColors[0],
+      createdAt: '2026-12-27T00:00:00.000Z',
+      updatedAt: '2026-12-27T00:00:00.000Z',
+    }
+    const categorizedAdhocTask: ActivityTemplate = {
+      id: 'task-2',
+      name: 'Send quarterly deck',
+      category: 'work',
+      type: 'TASK',
+      icon: 'check',
+      isActive: true,
+      recurrenceType: 'one_time',
+      color: paletteColors[2],
+      createdAt: '2026-12-27T00:00:00.000Z',
+      updatedAt: '2026-12-27T00:00:00.000Z',
+    }
+    const metaQuickTask: ActivityTemplate = {
+      id: 'task-3',
+      name: 'Call dentist',
+      category: 'health',
+      type: 'PERSONAL',
+      icon: 'check',
+      isActive: true,
+      recurrenceType: 'daily',
+      metadata: JSON.stringify({ isQuickTask: true }),
+      color: paletteColors[1],
+      createdAt: '2026-12-27T00:00:00.000Z',
+      updatedAt: '2026-12-27T00:00:00.000Z',
+    }
+
+    expect(isAdhocTask(quickDailyTask)).toBe(true)
+    expect(isAdhocTask(categorizedAdhocTask)).toBe(true)
+    expect(isAdhocTask(metaQuickTask)).toBe(true)
+    for (const activity of sampleTemplates) {
+      expect(isAdhocTask(activity)).toBe(false)
+    }
+
+    const filtered = filterPersistentActivities([
+      ...sampleTemplates,
+      quickDailyTask,
+      categorizedAdhocTask,
+      metaQuickTask,
+    ])
+    expect(filtered.map((t) => t.id)).toEqual(['tmpl-1', 'tmpl-2', 'tmpl-3'])
   })
 })

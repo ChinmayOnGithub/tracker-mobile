@@ -10,6 +10,9 @@ mock.module('expo-secure-store', () => ({
 
 mock.module('react-native', () => ({
   Platform: { OS: 'ios' },
+  StyleSheet: { create: (s: unknown) => s },
+  useColorScheme: () => 'dark',
+  NativeModules: { TrackerWidgetModule: null },
 }))
 
 const { trackerApi } = await import('@/api/client')

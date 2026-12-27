@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Pressable,
   ScrollView,
@@ -16,7 +16,8 @@ import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import type { TrackerIconName } from '@/components/TrackerIcon'
-import { colors, radius, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 
 interface FocusOption {
   id: string
@@ -34,6 +35,8 @@ const FOCUS_OPTIONS: FocusOption[] = [
 ]
 
 export function OnboardingScreen() {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -204,97 +207,99 @@ export function OnboardingScreen() {
   )
 }
 
-const styles = StyleSheet.create({
-  scrollContent: {
-    padding: spacing.md,
-    gap: spacing.lg,
-  },
-  header: {
-    alignItems: 'center',
-    marginTop: spacing.md,
-    gap: spacing.xs,
-  },
-  welcomeLabel: {
-    fontSize: typography.xl.fontSize,
-    fontWeight: '800',
-    color: colors.text,
-    letterSpacing: -0.3,
-  },
-  subtitle: {
-    fontSize: typography.sm.fontSize,
-    color: colors.textMuted,
-    textAlign: 'center',
-    paddingHorizontal: spacing.md,
-  },
-  card: {
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  sectionTitle: {
-    fontSize: typography.md.fontSize,
-    fontWeight: '700',
-    color: colors.text,
-  },
-  sectionDesc: {
-    fontSize: typography.xs.fontSize,
-    color: colors.textMuted,
-    lineHeight: 18,
-  },
-  pillGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  pillSelected: {
-    borderColor: colors.coral,
-    backgroundColor: colors.coralSubtle,
-  },
-  pillText: {
-    fontSize: typography.sm.fontSize,
-    color: colors.text,
-    fontWeight: '500',
-  },
-  pillTextSelected: {
-    color: colors.coral,
-    fontWeight: '700',
-  },
-  tzRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    marginTop: spacing.xs,
-  },
-  tzLabel: {
-    fontSize: typography.xs.fontSize,
-    color: colors.textMuted,
-  },
-  tzValue: {
-    fontSize: typography.xs.fontSize,
-    color: colors.text,
-    fontWeight: '600',
-  },
-  inputWrap: {
-    marginTop: spacing.xs,
-  },
-  actionBtn: {
-    marginTop: spacing.sm,
-  },
-  skipBtn: {
-    marginTop: spacing.xs,
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    scrollContent: {
+      padding: spacing.md,
+      gap: spacing.lg,
+    },
+    header: {
+      alignItems: 'center',
+      marginTop: spacing.md,
+      gap: spacing.xs,
+    },
+    welcomeLabel: {
+      fontSize: typography.xl.fontSize,
+      fontWeight: '800',
+      color: colors.text,
+      letterSpacing: -0.3,
+    },
+    subtitle: {
+      fontSize: typography.sm.fontSize,
+      color: colors.textMuted,
+      textAlign: 'center',
+      paddingHorizontal: spacing.md,
+    },
+    card: {
+      padding: spacing.lg,
+      gap: spacing.md,
+    },
+    sectionTitle: {
+      fontSize: typography.md.fontSize,
+      fontWeight: '700',
+      color: colors.text,
+    },
+    sectionDesc: {
+      fontSize: typography.xs.fontSize,
+      color: colors.textMuted,
+      lineHeight: 18,
+    },
+    pillGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
+      marginTop: spacing.xs,
+    },
+    pill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.md,
+      backgroundColor: colors.surfaceRaised,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    pillSelected: {
+      borderColor: colors.coral,
+      backgroundColor: colors.coralSubtle,
+    },
+    pillText: {
+      fontSize: typography.sm.fontSize,
+      color: colors.text,
+      fontWeight: '500',
+    },
+    pillTextSelected: {
+      color: colors.coral,
+      fontWeight: '700',
+    },
+    tzRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: spacing.xs,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      marginTop: spacing.xs,
+    },
+    tzLabel: {
+      fontSize: typography.xs.fontSize,
+      color: colors.textMuted,
+    },
+    tzValue: {
+      fontSize: typography.xs.fontSize,
+      color: colors.text,
+      fontWeight: '600',
+    },
+    inputWrap: {
+      marginTop: spacing.xs,
+    },
+    actionBtn: {
+      marginTop: spacing.sm,
+    },
+    skipBtn: {
+      marginTop: spacing.xs,
+    },
+  })
+}

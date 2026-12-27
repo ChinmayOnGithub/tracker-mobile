@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -9,7 +9,9 @@ import {
 } from 'react-native'
 import type { ActivityTemplate, CreateTemplateInput } from '@/api/client'
 import { TrackerIcon } from '@/components/TrackerIcon'
-import { colors, paletteColors, radius, spacing, typography } from '@/theme/tokens'
+import { filterPersistentActivities } from '@/domain/activity'
+import { useTheme } from '@/theme/ThemeContext'
+import { paletteColors, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { ActivityPickerModal } from './ActivityPickerModal'
 
 interface QuickTaskAddBarProps {
@@ -27,6 +29,8 @@ export function QuickTaskAddBar({
   onSelectTemplate,
   createTemplate,
 }: QuickTaskAddBarProps) {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
   const [title, setTitle] = useState('')
   const [selectedColor, setSelectedColor] = useState<string>(paletteColors[0])
   const [isHabit, setIsHabit] = useState(false)
@@ -34,6 +38,11 @@ export function QuickTaskAddBar({
   const [pickerVisible, setPickerVisible] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const persistentActivities = useMemo(
+    () => filterPersistentActivities(templates),
+    [templates]
+  )
 
   const handleSubmit = async () => {
     const trimmed = title.trim()
@@ -52,6 +61,7 @@ export function QuickTaskAddBar({
         icon: isHabit ? 'activity' : 'check',
         recurrenceType: isHabit ? 'daily' : 'one_time',
         targetDate: isHabit ? null : selectedDate,
+        ...(isHabit ? {} : { metadata: { isQuickTask: true } }),
       }
 
       const created = await createTemplate(input)
@@ -95,7 +105,7 @@ export function QuickTaskAddBar({
           value={title}
         />
 
-        {onSelectTemplate && templates.length > 0 ? (
+        {onSelectTemplate && persistentActivities.length > 0 ? (
           <Pressable
             accessibilityLabel="Schedule from existing activities"
             hitSlop={6}
@@ -208,128 +218,130 @@ export function QuickTaskAddBar({
   )
 }
 
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.xs + 2,
-    marginTop: spacing.sm,
-  },
-  errorText: {
-    color: colors.danger,
-    fontSize: typography.xs.fontSize,
-    paddingHorizontal: spacing.sm,
-    paddingTop: spacing.xs,
-    paddingBottom: 2,
-  },
-  inputBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  colorPreviewBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  input: {
-    flex: 1,
-    height: 40,
-    fontSize: typography.sm.fontSize,
-    color: colors.text,
-    paddingVertical: 0,
-    paddingHorizontal: spacing.xs,
-  },
-  actionBtn: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.sm,
-  },
-  actionBtnDisabled: {
-    opacity: 0.4,
-  },
-  optionsWrap: {
-    marginTop: spacing.xs + 2,
-    paddingTop: spacing.xs + 2,
-    borderTopColor: colors.borderMuted,
-    borderTopWidth: 1,
-    gap: spacing.xs + 4,
-    paddingHorizontal: spacing.xs,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  optionsLabel: {
-    fontSize: typography.xs.fontSize,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  togglePills: {
-    flexDirection: 'row',
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.sm,
-    padding: 2,
-    gap: 2,
-  },
-  typePill: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radius.sm - 2,
-  },
-  typePillActive: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-  },
-  typePillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textMuted,
-  },
-  typePillTextActive: {
-    color: colors.text,
-  },
-  colorsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  paletteList: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-  },
-  colorDot: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-  },
-  colorDotSelected: {
-    borderWidth: 2,
-    borderColor: colors.white,
-  },
-  pickerTriggerBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.surfaceRaised,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.xs + 2,
-    height: 32,
-  },
-  pickerTriggerText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.coral,
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    container: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: radius.md,
+      padding: spacing.xs + 2,
+      marginTop: spacing.sm,
+    },
+    errorText: {
+      color: colors.danger,
+      fontSize: typography.xs.fontSize,
+      paddingHorizontal: spacing.sm,
+      paddingTop: spacing.xs,
+      paddingBottom: 2,
+    },
+    inputBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    colorPreviewBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    input: {
+      flex: 1,
+      height: 40,
+      fontSize: typography.sm.fontSize,
+      color: colors.text,
+      paddingVertical: 0,
+      paddingHorizontal: spacing.xs,
+    },
+    actionBtn: {
+      width: 36,
+      height: 36,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radius.sm,
+    },
+    actionBtnDisabled: {
+      opacity: 0.4,
+    },
+    optionsWrap: {
+      marginTop: spacing.xs + 2,
+      paddingTop: spacing.xs + 2,
+      borderTopColor: colors.borderMuted,
+      borderTopWidth: 1,
+      gap: spacing.xs + 4,
+      paddingHorizontal: spacing.xs,
+    },
+    toggleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    optionsLabel: {
+      fontSize: typography.xs.fontSize,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    togglePills: {
+      flexDirection: 'row',
+      backgroundColor: colors.surfaceRaised,
+      borderRadius: radius.sm,
+      padding: 2,
+      gap: 2,
+    },
+    typePill: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+      borderRadius: radius.sm - 2,
+    },
+    typePillActive: {
+      backgroundColor: colors.surface,
+      borderColor: colors.border,
+      borderWidth: 1,
+    },
+    typePillText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: colors.textMuted,
+    },
+    typePillTextActive: {
+      color: colors.text,
+    },
+    colorsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    paletteList: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs + 2,
+    },
+    colorDot: {
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+    },
+    colorDotSelected: {
+      borderWidth: 2,
+      borderColor: colors.text,
+    },
+    pickerTriggerBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.surfaceRaised,
+      borderColor: colors.border,
+      borderWidth: 1,
+      borderRadius: radius.sm,
+      paddingHorizontal: spacing.xs + 2,
+      height: 32,
+    },
+    pickerTriggerText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.coral,
+    },
+  })
+}

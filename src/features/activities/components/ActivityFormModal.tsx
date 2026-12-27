@@ -21,7 +21,6 @@ const RECURRENCE_OPTIONS: CreateTemplateInput['recurrenceType'][] = [
   'weekly',
   'monthly',
   'custom',
-  'one_time',
 ]
 const PRIORITY_OPTIONS = ['LOW', 'NORMAL', 'HIGH', 'CRITICAL']
 

@@ -10,7 +10,9 @@ mock.module('expo-secure-store', () => ({
 }))
 mock.module('react-native', () => ({
   Platform: { OS: 'ios' },
-  NativeModules: {},
+  StyleSheet: { create: (s: unknown) => s },
+  useColorScheme: () => 'dark',
+  NativeModules: { TrackerWidgetModule: null },
 }))
 
 const { drainOutbox } = await import('@/sync/drainWorker')

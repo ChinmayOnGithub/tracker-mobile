@@ -1,5 +1,7 @@
+import { useMemo } from 'react'
 import { ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native'
-import { colors, radius, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 
 interface ActivityCategoryPillsProps {
   categories: string[]
@@ -12,6 +14,9 @@ export function ActivityCategoryPills({
   selectedCategory,
   onSelectCategory,
 }: ActivityCategoryPillsProps) {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
+
   return (
     <ScrollView
       horizontal
@@ -46,29 +51,31 @@ export function ActivityCategoryPills({
   )
 }
 
-const styles = StyleSheet.create({
-  categoryScroll: {
-    gap: spacing.xs,
-    paddingVertical: 2,
-  },
-  categoryPill: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: radius.full,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  categoryPillActive: {
-    backgroundColor: colors.coral,
-    borderColor: colors.coral,
-  },
-  categoryPillText: {
-    color: colors.textMuted,
-    fontSize: typography.xs.fontSize,
-    fontWeight: '600',
-  },
-  categoryPillTextActive: {
-    color: colors.white,
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    categoryScroll: {
+      gap: spacing.xs,
+      paddingVertical: 2,
+    },
+    categoryPill: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 6,
+      borderRadius: radius.full,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    categoryPillActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    categoryPillText: {
+      color: colors.textMuted,
+      fontSize: typography.xs.fontSize,
+      fontWeight: '600',
+    },
+    categoryPillTextActive: {
+      color: colors.white,
+    },
+  })
+}

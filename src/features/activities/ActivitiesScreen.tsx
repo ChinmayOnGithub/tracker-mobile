@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect, router } from 'expo-router'
 import { useSQLiteContext } from 'expo-sqlite'
 import {
   trackerApi,
@@ -17,12 +17,13 @@ import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { OutboxRepository, TemplateRepository } from '@/db/repository'
 import { withSafeTransaction } from '@/db/transaction'
-import { colors, normalizeColor, radius, spacing, typography } from '@/theme/tokens'
+import { layout, normalizeColor, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { fastCache } from '@/utils/dataCache'
 import { appEvents } from '@/utils/events'
 import { ActivityCard } from './components/ActivityCard'
 import { ActivityCategoryPills } from './components/ActivityCategoryPills'
 import { ActivityFormModal, type ActivityFormData, type ActivityStarterPreset } from './components/ActivityFormModal'
+import { filterPersistentActivities } from '@/domain/activity'
 import { useTheme } from '@/theme/ThemeContext'
 
 function generateLocalUuid(): string {
@@ -57,6 +58,7 @@ export function ActivitiesScreen() {
 
   // Modal State
   const { colors: themeColors } = useTheme()
+  const styles = useMemo(() => createStyles(themeColors), [themeColors])
   const [modalVisible, setModalVisible] = useState(false)
   const [starterPickerVisible, setStarterPickerVisible] = useState(false)
   const [starterData, setStarterData] = useState<ActivityStarterPreset | null>(null)
@@ -160,7 +162,7 @@ export function ActivitiesScreen() {
           name: data.name,
           category: data.category,
           recurrenceType: data.recurrenceType,
-          color: normalizeColor(data.color, colors.coral),
+          color: normalizeColor(data.color, themeColors.coral),
           icon: data.icon || 'activity',
           priority: data.priority,
           notes: data.notes,
@@ -233,6 +235,11 @@ export function ActivitiesScreen() {
     )
   }
 
+  const persistentActivities = useMemo(
+    () => filterPersistentActivities(templates),
+    [templates]
+  )
+
   if (loading && !refreshing) {
     return (
       <Screen>
@@ -242,7 +249,7 @@ export function ActivitiesScreen() {
   }
 
   const query = search.trim().toLowerCase()
-  const filtered = templates.filter((t) => {
+  const filtered = persistentActivities.filter((t) => {
     const matchesQuery = !query || t.name.toLowerCase().includes(query) || t.category.toLowerCase().includes(query)
     const matchesCategory = selectedCategory === 'all' || t.category.toLowerCase() === selectedCategory.toLowerCase()
     return matchesQuery && matchesCategory
@@ -252,6 +259,16 @@ export function ActivitiesScreen() {
     <Screen onRefresh={() => void load(true)} refreshing={refreshing}>
       {/* Header */}
       <View style={styles.header}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          hitSlop={8}
+          onPress={() => router.back()}
+          style={styles.backBtn}
+        >
+          <TrackerIcon name="chevron-left" size="sm" color={themeColors.textMuted} />
+          <Text style={styles.backText}>Back</Text>
+        </Pressable>
         <View style={styles.headerRow}>
           <View style={styles.headerTitleWrap}>
             <Text style={styles.title}>Activities</Text>
@@ -381,43 +398,58 @@ export function ActivitiesScreen() {
   )
 }
 
-const styles = StyleSheet.create({
-  starterOverlay: { flex: 1, justifyContent: 'flex-end' },
-  starterPanel: { maxHeight: '88%', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: spacing.md, gap: spacing.md },
-  starterHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  starterTitle: { fontSize: typography.lg.fontSize, lineHeight: typography.lg.lineHeight, fontWeight: '800' },
-  starterSubtitle: { fontSize: typography.sm.fontSize, lineHeight: typography.sm.lineHeight, marginTop: 3 },
-  starterClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  starterGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingBottom: spacing.sm },
-  starterCard: { width: '48%', minHeight: 108, borderWidth: 1, borderRadius: radius.md, padding: spacing.sm, gap: spacing.sm },
-  starterIcon: { width: 36, height: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
-  starterName: { fontSize: typography.sm.fontSize, fontWeight: '700' },
-  starterDescription: { fontSize: typography.xs.fontSize, lineHeight: typography.xs.lineHeight },
-  header: {
-    gap: spacing.xs,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-  },
-  headerTitleWrap: {
-    flex: 1,
-  },
-  title: {
-    color: colors.text,
-    fontSize: typography.xl.fontSize,
-    lineHeight: typography.xl.lineHeight,
-    fontWeight: '800',
-  },
-  subtitle: {
-    color: colors.textMuted,
-    fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
-  },
-  list: {
-    gap: spacing.sm,
-    paddingBottom: spacing.xl,
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    starterOverlay: { flex: 1, justifyContent: 'flex-end' },
+    starterPanel: { maxHeight: '88%', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: spacing.md, gap: spacing.md },
+    starterHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+    starterTitle: { fontSize: typography.lg.fontSize, lineHeight: typography.lg.lineHeight, fontWeight: '800' },
+    starterSubtitle: { fontSize: typography.sm.fontSize, lineHeight: typography.sm.lineHeight, marginTop: 3 },
+    starterClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+    starterGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingBottom: spacing.sm },
+    starterCard: { width: '48%', minHeight: 108, borderWidth: 1, borderRadius: radius.md, padding: spacing.sm, gap: spacing.sm },
+    starterIcon: { width: 36, height: 36, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+    starterName: { fontSize: typography.sm.fontSize, fontWeight: '700' },
+    starterDescription: { fontSize: typography.xs.fontSize, lineHeight: typography.xs.lineHeight },
+    header: {
+      gap: spacing.xs,
+    },
+    backBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      gap: spacing.xs,
+      minHeight: layout.minTouchTarget,
+      paddingRight: spacing.sm,
+    },
+    backText: {
+      color: colors.textMuted,
+      fontSize: typography.sm.fontSize,
+      fontWeight: '600',
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+    },
+    headerTitleWrap: {
+      flex: 1,
+    },
+    title: {
+      color: colors.text,
+      fontSize: typography.xl.fontSize,
+      lineHeight: typography.xl.lineHeight,
+      fontWeight: '800',
+    },
+    subtitle: {
+      color: colors.textMuted,
+      fontSize: typography.sm.fontSize,
+      lineHeight: typography.sm.lineHeight,
+    },
+    list: {
+      gap: spacing.sm,
+      paddingBottom: spacing.xl,
+    },
+  })
+}

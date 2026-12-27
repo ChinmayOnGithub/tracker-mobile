@@ -73,3 +73,54 @@ export function getNextActivityStatus(
       return 'cleared'
   }
 }
+
+export interface ActivityTemplateShape {
+  id?: string
+  type?: string | null
+  category?: string | null
+  recurrenceType?: string | null
+  metadata?: string | Record<string, unknown> | null
+}
+
+/**
+ * Hard invariant: recurring ActivityTemplates produce tasks on Today,
+ * NEVER the reverse. Any ad-hoc quick task (`type === 'TASK'`,
+ * `recurrenceType === 'one_time'`, quick/temporary metadata, or temp ID)
+ * is strictly excluded from Activities lists and Activity pickers.
+ */
+export function isAdhocTask(template: ActivityTemplateShape): boolean {
+  const rawType = (template.type || '').toUpperCase()
+  const rawRecurrence = (template.recurrenceType || '').toLowerCase()
+
+  if (rawType === 'TASK' || rawRecurrence === 'one_time') {
+    return true
+  }
+
+  let meta: Record<string, unknown> | null = null
+  if (typeof template.metadata === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(template.metadata)
+      if (parsed && typeof parsed === 'object') {
+        meta = parsed as Record<string, unknown>
+      }
+    } catch {
+      meta = null
+    }
+  } else if (template.metadata && typeof template.metadata === 'object') {
+    meta = template.metadata
+  }
+
+  if (meta?.isQuickTask === true || meta?.temporary === true) {
+    return true
+  }
+
+  if (template.id && template.id.startsWith('temp-template-')) {
+    return true
+  }
+
+  return false
+}
+
+export function filterPersistentActivities<T extends ActivityTemplateShape>(templates: readonly T[]): T[] {
+  return templates.filter((t) => !isAdhocTask(t))
+}

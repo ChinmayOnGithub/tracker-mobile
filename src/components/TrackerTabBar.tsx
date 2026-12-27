@@ -8,26 +8,22 @@ import {
   PRIMARY_TABS,
   TAB_ICON_SIZE,
   computeTabBarLayout,
+  dispatchTabBarPress,
 } from '@/navigation/bottomNavConfig'
 import { useTheme } from '@/theme/ThemeContext'
 import { layout } from '@/theme/tokens'
 
 type ExpoBottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0]
 
-type TabBarNavigation = {
-  emit: (event: { type: 'tabPress'; target: string; canPreventDefault: true }) => { defaultPrevented?: boolean }
-  navigate: (routeName: string) => void
-}
-
 export interface TrackerTabBarProps extends ExpoBottomTabBarProps {
-  navigation: TabBarNavigation
   moreOpen: boolean
   onOpenMore: () => void
 }
 
 export function TrackerTabBar({
   state,
-  navigation,
+  emitter,
+  navigateToTab,
   insets: navInsets,
   moreOpen,
   onOpenMore,
@@ -45,18 +41,13 @@ export function TrackerTabBar({
   const isMoreHighlighted = moreOpen || HIDDEN_TAB_ROUTES.has(activeRouteName)
 
   const handleRoutePress = (routeName: string) => {
-    const targetRoute = state.routes.find((r) => r.name === routeName)
-    if (!targetRoute) return
-
-    const event = navigation.emit({
-      type: 'tabPress',
-      target: targetRoute.key,
-      canPreventDefault: true,
+    dispatchTabBarPress({
+      routes: state.routes,
+      activeRouteName,
+      targetRouteName: routeName,
+      emitter,
+      navigateToTab,
     })
-
-    if (activeRouteName !== routeName && !event.defaultPrevented) {
-      navigation.navigate(targetRoute.name as never)
-    }
   }
 
   return (

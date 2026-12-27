@@ -23,7 +23,9 @@ import {
   getWeekDates,
   isWeekend,
 } from '@/domain/work'
-import { colors, radius, spacing, typography } from '@/theme/tokens'
+import { detectWorkAnomalies } from '@/features/work/workSummary'
+import { useTheme } from '@/theme/ThemeContext'
+import { radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { fastCache } from '@/utils/dataCache'
 import { addDays, todayYmd } from '@/utils/date'
 import { appEvents } from '@/utils/events'
@@ -50,6 +52,8 @@ function getStoredSessionSeconds(s: WorkSession): number {
 }
 
 export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
   const router = useRouter()
   const { widgetAction, widgetRequest } = useLocalSearchParams<{ widgetAction?: string; widgetRequest?: string }>()
   const today = todayYmd()
@@ -576,6 +580,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const weeklyGoal = weekData?.weeklyGoal ?? 40
   const completedBarWidth = weeklyGoal > 0 ? Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100) : 0
   const isGoalMet = weeklyOfficeHours >= weeklyGoal
+  const weekAnomalies = detectWorkAnomalies(weekData?.weekSessions ?? [], weekData?.activeSession, tickDeltaSec)
 
   return (
     <Card style={styles.card}>
@@ -1125,10 +1130,12 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         </View>
 
         <View style={styles.weeklyFooter}>
-          <Text style={styles.weeklyStatusText}>
-            {isGoalMet
-              ? '🎉 Weekly Office Goal Achieved!'
-              : `${formatHoursTwoDecimals(Math.max(0, weeklyGoal - weeklyOfficeHours))} remaining`}
+          <Text style={[styles.weeklyStatusText, weekAnomalies.hasAnomalies && { color: colors.warning }]}>
+            {weekAnomalies.hasAnomalies && isGoalMet
+              ? 'Target reached (review >24h anomaly)'
+              : isGoalMet
+                ? 'Weekly Office Goal Achieved!'
+                : `${formatHoursTwoDecimals(Math.max(0, weeklyGoal - weeklyOfficeHours))} remaining`}
           </Text>
 
           <Pressable
@@ -1145,7 +1152,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   )
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
   card: {
     padding: spacing.md,
     gap: spacing.md,
@@ -1663,9 +1671,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.sm + 2,
     borderRadius: radius.md,
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    backgroundColor: colors.warningSubtle,
     borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.35)',
+    borderColor: colors.warning,
     minHeight: 48,
   },
   activeElsewhereText: {
@@ -1684,4 +1692,5 @@ const styles = StyleSheet.create({
     color: colors.warning,
     textDecorationLine: 'underline',
   },
-})
+  })
+}

@@ -3,6 +3,7 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native'
-import { useFocusEffect } from 'expo-router'
+import { router, useFocusEffect } from 'expo-router'
 import { trackerApi, type JournalEntry } from '@/api/client'
 import { Button } from '@/components/Button'
 import { Card } from '@/components/Card'
@@ -18,14 +19,14 @@ import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { addDays, formatDisplayDate, todayYmd } from '@/utils/date'
-import { radius, spacing, typography } from '@/theme/tokens'
+import { layout, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { useTheme } from '@/theme/ThemeContext'
 import { fastCache } from '@/utils/dataCache'
 import { appEvents } from '@/utils/events'
 import { useSQLiteContext } from 'expo-sqlite'
 import { indexJournal, removeJournalFromSearch } from '@/utils/searchIndex'
 import {
-  JOURNAL_MOODS,
+  getJournalMoods,
   countChars,
   countWords,
   getMoodDetails,
@@ -259,11 +260,25 @@ export function JournalScreen() {
   const styles = useMemo(() => createStyles(colors), [colors])
 
   return (
-    <Screen>
+    <Screen scrollable={false}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardWrap}
       >
+        <View style={styles.topHeader}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            hitSlop={8}
+            onPress={() => router.back()}
+            style={styles.backBtn}
+          >
+            <TrackerIcon name="chevron-left" size="sm" color={colors.textMuted} />
+            <Text style={styles.backText}>Back</Text>
+          </Pressable>
+          <Text style={styles.screenTitle}>Journal</Text>
+        </View>
+
         {/* Date Navigator */}
         <View style={styles.dateBar}>
           <TouchableOpacity
@@ -316,12 +331,12 @@ export function JournalScreen() {
                 <Text style={styles.sectionHeading}>Daily Mood</Text>
                 {mood ? (
                   <Text style={styles.activeMoodText}>
-                    {getMoodDetails(mood)?.label} {getMoodDetails(mood)?.emoji}
+                    {getMoodDetails(mood, colors)?.label} {getMoodDetails(mood, colors)?.emoji}
                   </Text>
                 ) : null}
               </View>
               <View style={styles.moodRow}>
-                {JOURNAL_MOODS.map((m) => {
+                {getJournalMoods(colors).map((m) => {
                   const isSelected = mood === m.value
                   return (
                     <TouchableOpacity
@@ -579,9 +594,32 @@ export function JournalScreen() {
   )
 }
 
-const createStyles = (colors: any) => StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   keyboardWrap: {
     flex: 1,
+  },
+  topHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    minHeight: layout.minTouchTarget,
+    paddingRight: spacing.sm,
+  },
+  backText: {
+    color: colors.textMuted,
+    fontSize: typography.sm.fontSize,
+    fontWeight: '600',
+  },
+  screenTitle: {
+    color: colors.text,
+    fontSize: typography.lg.fontSize,
+    fontWeight: '800',
   },
   dateBar: {
     flexDirection: 'row',

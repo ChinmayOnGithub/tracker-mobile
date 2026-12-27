@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AppState, View } from 'react-native'
 import { Tabs, useRouter, useSegments } from 'expo-router'
 import { useSQLiteContext } from 'expo-sqlite'
 import { AnimatedTopDateBar } from '@/components/AnimatedTopDateBar'
 import { MoreModulesSheet } from '@/components/MoreModulesSheet'
 import { TrackerTabBar } from '@/components/TrackerTabBar'
+import { navigateToMoreDestination } from '@/navigation/bottomNavConfig'
 import { DateProvider } from '@/context/DateContext'
 import { useTheme } from '@/theme/ThemeContext'
 import { prefetchAppData } from '@/utils/prefetch'
@@ -34,6 +35,12 @@ export default function TabsLayout() {
 
   const lastSegment = segments[segments.length - 1]
   const activeSegment = !lastSegment || lastSegment === '(tabs)' ? 'index' : lastSegment
+  const handleMoreNavigate = useCallback(
+    (destination: Parameters<typeof navigateToMoreDestination>[1]) => {
+      navigateToMoreDestination(router, destination)
+    },
+    [router]
+  )
 
   return (
     <DateProvider>
@@ -43,7 +50,6 @@ export default function TabsLayout() {
           tabBar={(props) => (
             <TrackerTabBar
               {...props}
-              navigation={(props as typeof props & { navigation: import('@/components/TrackerTabBar').TrackerTabBarProps['navigation'] }).navigation}
               moreOpen={moreOpen}
               onOpenMore={() => setMoreOpen(true)}
             />
@@ -96,27 +102,13 @@ export default function TabsLayout() {
               tabBarAccessibilityLabel: 'Settings tab',
             }}
           />
-          <Tabs.Screen
-            name="activities"
-            options={{
-              title: 'Activities',
-              href: null,
-            }}
-          />
-          <Tabs.Screen
-            name="journal"
-            options={{
-              title: 'Journal',
-              href: null,
-            }}
-          />
         </Tabs>
 
         <MoreModulesSheet
           visible={moreOpen}
           activeSegment={activeSegment}
           onClose={() => setMoreOpen(false)}
-          onNavigate={(route) => router.push(route)}
+          onNavigate={handleMoreNavigate}
         />
       </View>
     </DateProvider>

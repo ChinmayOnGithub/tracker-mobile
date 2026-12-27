@@ -128,6 +128,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const login = useCallback(async (username: string, secret: string) => {
     setError(null)
+    fastCache.clear()
     const result = await trackerApi.login(username.trim(), secret)
     await setToken(result.token)
     await setCachedUser(result.user)
@@ -137,6 +138,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const register = useCallback(async (username: string, secret: string) => {
     setError(null)
+    fastCache.clear()
     const result = await trackerApi.register(username.trim(), secret)
     await setToken(result.token)
     await setCachedUser(result.user)
@@ -146,6 +148,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const handleGoogleSession = useCallback(async (token: string) => {
     setError(null)
+    fastCache.clear()
     await setToken(token)
     const me = await trackerApi.me()
     await setCachedUser(me)

@@ -81,19 +81,22 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react-native'
-import { colors, normalizeColor } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { normalizeColor } from '@/theme/tokens'
 
 // Custom ISKCON-inspired Japa Mala SVG Icon matching Tracker Web
 export function JapaMalaIcon({
   size = 20,
-  color = colors.text,
+  color,
   strokeWidth = 2,
 }: {
   size?: number
   color?: ColorValue
   strokeWidth?: number
 }) {
-  const strokeColor = (typeof color === 'string' ? color : colors.text) as string
+  const { colors } = useTheme()
+  const resolved = color ?? colors.text
+  const strokeColor = (typeof resolved === 'string' ? resolved : colors.text) as string
   return (
     <Svg
       width={size}
@@ -343,16 +346,17 @@ export interface TrackerIconProps {
 export function TrackerIcon({
   name,
   size = 'md',
-  color = colors.text,
+  color,
   strokeWidth = 2,
   disabled = false,
 }: TrackerIconProps) {
+  const { colors } = useTheme()
   // Normalize icon key: strip dashes, underscores, and lowercase
   const normalizedKey = (name || '').toLowerCase().replace(/[-_\s]/g, '')
   const IconComponent = ICON_REGISTRY[normalizedKey] || Activity
 
   const numericSize = typeof size === 'number' ? size : SIZE_MAP[size] || 22
-  const rawColor = (disabled ? colors.textSubtle : color) as string
+  const rawColor = (disabled ? colors.textSubtle : (color ?? colors.text)) as string
   const resolvedColor = typeof rawColor === 'string' ? normalizeColor(rawColor, colors.text) : rawColor
 
   return (

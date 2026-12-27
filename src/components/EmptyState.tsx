@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { colors, spacing, typography } from '@/theme/tokens'
+import { useTheme } from '@/theme/ThemeContext'
+import { spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { Button } from './Button'
 
 export interface EmptyStateProps {
@@ -18,6 +19,9 @@ export function EmptyState({
   onAction,
   icon,
 }: EmptyStateProps) {
+  const { colors } = useTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
+
   return (
     <View accessibilityRole="text" style={styles.container}>
       {icon ? <View style={styles.iconContainer}>{icon}</View> : null}
@@ -36,31 +40,33 @@ export function EmptyState({
   )
 }
 
-const styles = StyleSheet.create({
-  container: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.xxl,
-    paddingHorizontal: spacing.lg,
-    gap: spacing.sm,
-  },
-  iconContainer: {
-    marginBottom: spacing.xs,
-  },
-  title: {
-    color: colors.text,
-    fontSize: typography.md.fontSize,
-    lineHeight: typography.md.lineHeight,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  message: {
-    color: colors.textMuted,
-    fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
-    textAlign: 'center',
-  },
-  button: {
-    marginTop: spacing.sm,
-  },
-})
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    container: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.xxl,
+      paddingHorizontal: spacing.lg,
+      gap: spacing.sm,
+    },
+    iconContainer: {
+      marginBottom: spacing.xs,
+    },
+    title: {
+      color: colors.text,
+      fontSize: typography.md.fontSize,
+      lineHeight: typography.md.lineHeight,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    message: {
+      color: colors.textMuted,
+      fontSize: typography.sm.fontSize,
+      lineHeight: typography.sm.lineHeight,
+      textAlign: 'center',
+    },
+    button: {
+      marginTop: spacing.sm,
+    },
+  })
+}

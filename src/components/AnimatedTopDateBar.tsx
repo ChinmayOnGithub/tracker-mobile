@@ -7,7 +7,7 @@ import { useDateContext } from '@/context/DateContext'
 import { useTheme } from '@/theme/ThemeContext'
 import { radius, spacing, typography } from '@/theme/tokens'
 
-const DATE_AWARE_TABS = new Set(['index', 'calendar', 'journal', 'work'])
+const DATE_AWARE_TABS = new Set(['index', 'calendar', 'journal'])
 const BAR_CONTENT_HEIGHT = 52
 
 export function AnimatedTopDateBar() {
