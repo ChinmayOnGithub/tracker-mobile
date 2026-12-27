@@ -411,7 +411,8 @@ export const trackerApi = {
       method: 'POST',
       body: JSON.stringify(buildManualWorkSessionPayload({
         id, date, mode, durationMinutes,
-        ...(timeRange ? { ...timeRange, timeZone: deviceTimeZone() } : {}),
+        timeZone: deviceTimeZone(),
+        ...(timeRange ? { ...timeRange } : {}),
       })),
       retries: 0,
     })
