@@ -17,6 +17,8 @@ import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
+import { ContributionHeatmap } from '@/components/ContributionHeatmap'
+import type { HeatmapCell } from '@/features/activities/activity-report'
 import { WorkSessionEditModal } from './components/WorkSessionEditModal'
 import {
   formatHoursTwoDecimals,
@@ -341,6 +343,63 @@ export function WorkScreen() {
       }
     })
   }, [period, baseDate, weekStartDay, sessions, summary?.activeSession?.id, summary?.activeSession?.status, activeTickDeltaSec])
+
+  const workHeatmapColumns = useMemo<HeatmapCell[][]>(() => {
+    if (period === 'week') return []
+    const year = Number(baseDate.slice(0, 4)) || new Date().getFullYear()
+    const dailyMap = new Map<string, { hours: number; count: number }>()
+    for (const s of sessions) {
+      const prev = dailyMap.get(s.date) ?? { hours: 0, count: 0 }
+      let h = getAuthoritativeSessionHours(s)
+      if (summary?.activeSession?.id === s.id && summary.activeSession.status === 'ACTIVE') {
+        h += activeTickDeltaSec / 3600
+      }
+      prev.hours += h
+      prev.count += 1
+      dailyMap.set(s.date, prev)
+    }
+
+    let maxHours = 0
+    for (const item of dailyMap.values()) {
+      if (item.hours > maxHours) maxHours = item.hours
+    }
+
+    const startMonth = period === 'month' ? (Number(baseDate.slice(5, 7)) || 1) - 1 : 0
+    const endMonth = period === 'month' ? startMonth : 11
+    const startDate = new Date(Date.UTC(year, startMonth, 1))
+    const endDate = new Date(Date.UTC(year, endMonth + 1, 0))
+    const leadingEmpty = (startDate.getUTCDay() + 6) % 7
+
+    const flat: HeatmapCell[] = []
+    for (let i = 0; i < leadingEmpty; i += 1) {
+      flat.push({ date: null, value: 0, count: 0, intensity: 0 })
+    }
+    for (
+      let cursor = new Date(startDate.getTime());
+      cursor <= endDate;
+      cursor.setUTCDate(cursor.getUTCDate() + 1)
+    ) {
+      const dateStr = cursor.toISOString().slice(0, 10)
+      const entry = dailyMap.get(dateStr) ?? { hours: 0, count: 0 }
+      let intensity: 0 | 1 | 2 | 3 | 4 = 0
+      if (entry.hours > 0 && maxHours > 0) {
+        const ratio = entry.hours / maxHours
+        if (ratio >= 0.75) intensity = 4
+        else if (ratio >= 0.5) intensity = 3
+        else if (ratio >= 0.25) intensity = 2
+        else intensity = 1
+      }
+      flat.push({ date: dateStr, value: entry.hours, count: entry.count, intensity })
+    }
+    while (flat.length % 7 !== 0) {
+      flat.push({ date: null, value: 0, count: 0, intensity: 0 })
+    }
+    const cols: HeatmapCell[][] = []
+    for (let i = 0; i < flat.length; i += 7) {
+      cols.push(flat.slice(i, i + 7))
+    }
+    return cols
+  }, [activeTickDeltaSec, baseDate, period, sessions, summary?.activeSession?.id, summary?.activeSession?.status])
 
   const monthChartData = useMemo(() => {
     if (period !== 'month') return []
@@ -790,7 +849,20 @@ export function WorkScreen() {
             )}
           </Card>
 
-          {/* Session History List */}
+          {/* Week: Sessions List | Month & Year: Heatmap */}
+          {period !== 'week' ? (
+            <Card style={styles.historyCard}>
+              <ContributionHeatmap
+                title={
+                  period === 'month'
+                    ? `${MONTH_NAMES[(Number(baseDate.slice(5, 7)) || 1) - 1]} ${baseDate.slice(0, 4)} Work Heatmap`
+                    : `${baseDate.slice(0, 4)} Work Heatmap`
+                }
+                columns={workHeatmapColumns}
+                accentColor={colors.primary}
+              />
+            </Card>
+          ) : (
           <Card style={styles.historyCard}>
             <View style={styles.historyHeader}>
               <Text style={styles.historyTitle}>Recorded Sessions ({sessions.length})</Text>
@@ -884,6 +956,7 @@ export function WorkScreen() {
               </View>
             )}
           </Card>
+          )}
         </>
       )}
       <WorkSessionEditModal

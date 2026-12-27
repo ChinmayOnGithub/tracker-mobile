@@ -32,37 +32,37 @@ const CAPABILITY_DEFINITIONS: readonly {
   description: string
   icon: TrackerIconName
 }[] = [
-  {
-    key: 'advanced_calendar',
-    name: 'Advanced Calendar',
-    description: 'Two-way Google Calendar synchronization and supported writebacks.',
-    icon: 'calendar',
-  },
-  {
-    key: 'advanced_journal',
-    name: 'Advanced Journal',
-    description: 'Journal daily writing and multi-format archive export (JSON, Markdown).',
-    icon: 'journal',
-  },
-  {
-    key: 'unlimited_notes',
-    name: 'Notes & Workspace',
-    description: 'Notes creation, rich formatting, and deep search history.',
-    icon: 'notes',
-  },
-  {
-    key: 'advanced_vault',
-    name: 'Advanced Vault',
-    description: 'Higher storage limits and secure file operations.',
-    icon: 'vault',
-  },
-  {
-    key: 'priority_sync',
-    name: 'Priority Sync',
-    description: 'Priority cloud sync and offline conflict resolution.',
-    icon: 'refresh',
-  },
-]
+    {
+      key: 'advanced_calendar',
+      name: 'Advanced Calendar',
+      description: 'Two-way Google Calendar synchronization and supported writebacks.',
+      icon: 'calendar',
+    },
+    {
+      key: 'advanced_journal',
+      name: 'Advanced Journal',
+      description: 'Journal daily writing and multi-format archive export (JSON, Markdown).',
+      icon: 'journal',
+    },
+    {
+      key: 'unlimited_notes',
+      name: 'Notes & Workspace',
+      description: 'Notes creation, rich formatting, and deep search history.',
+      icon: 'notes',
+    },
+    {
+      key: 'advanced_vault',
+      name: 'Advanced Vault',
+      description: 'Higher storage limits and secure file operations.',
+      icon: 'vault',
+    },
+    {
+      key: 'priority_sync',
+      name: 'Priority Sync',
+      description: 'Priority cloud sync and offline conflict resolution.',
+      icon: 'refresh',
+    },
+  ]
 
 export function BillingScreen() {
   const ctx = useEntitlements()
@@ -428,8 +428,8 @@ export function BillingScreen() {
         )}
       </View>
 
-      {/* Plan Capabilities Table */}
-      <View style={styles.sectionBlock}>
+      {/* Plan Capabilities Table - I think this is not needed */}
+      {/* <View style={styles.sectionBlock}>
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>PLAN CAPABILITIES</Text>
           <Text style={styles.sectionCount}>From active entitlement set</Text>
@@ -492,10 +492,10 @@ export function BillingScreen() {
             </View>
           ))}
         </Card>
-      </View>
+      </View> */}
 
-      {/* Quotas Table */}
-      <View style={styles.sectionBlock}>
+      {/* Quotas Table - I think this is also not needed (intention is it only show the necessary)*/}
+      {/* <View style={styles.sectionBlock}>
         <Text style={styles.sectionTitle}>PLAN QUOTAS & LIMITS</Text>
         <Card style={styles.tableCard}>
           {quotaRows.map((q, idx) => (
@@ -512,10 +512,10 @@ export function BillingScreen() {
             </View>
           ))}
         </Card>
-      </View>
+      </View> */}
 
-      {/* Plans Reference Table (Read-Only) */}
-      <View style={styles.sectionBlock}>
+      {/* Plans Reference Table (Read-Only)  - this is redandant as its already shown at top*/}
+      {/* <View style={styles.sectionBlock}>
         <Text style={styles.sectionTitle}>PLANS CATALOG</Text>
         <Card style={styles.tableCard}>
           <View style={styles.tableHeaderRow}>
@@ -566,7 +566,7 @@ export function BillingScreen() {
             )
           })}
         </Card>
-      </View>
+      </View> */}
     </Screen>
   )
 }

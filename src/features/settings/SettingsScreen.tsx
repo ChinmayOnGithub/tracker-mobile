@@ -1,7 +1,9 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
+  Modal,
   ScrollView,
+  Share,
   StyleSheet,
   Switch,
   Text,
@@ -20,86 +22,91 @@ import { Card } from '@/components/Card'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { OutboxRepository, SettingsRepository, SETTINGS_DEFAULTS } from '@/db/repository'
+import { LeaveModal } from '@/features/leave/LeaveModal'
 import { drainOutbox } from '@/sync'
 import { useTheme } from '@/theme/ThemeContext'
 import {
   ACCENT_OPTIONS,
   ThemeMode,
+  layout,
   radius,
   spacing,
   typography,
 } from '@/theme/tokens'
-import { LeaveModal } from '@/features/leave/LeaveModal'
 import { fastCache } from '@/utils/dataCache'
 import { appEvents } from '@/utils/events'
+import { SettingsGroup } from './components/SettingsGroup'
+import { SettingsRow } from './components/SettingsRow'
+import { SettingsSyncQueue, type SettingsSaveState } from './state/SettingsSyncQueue'
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+type SubpageKey =
+  | 'appearance'
+  | 'work'
+  | 'calendar'
+  | 'sync'
+  | 'storage'
+  | 'security'
+  | null
 
 function useSettingsSync(settingsRepo: SettingsRepository) {
   const [settings, setSettings] = useState<TrackerMobileSettings>(SETTINGS_DEFAULTS)
-  const [syncing, setSyncing] = useState(false)
-  // Track in-flight patch to prevent stale server response from overwriting
-  // an optimistic update that was written after the request was sent.
-  const patchSeqRef = useRef(0)
+  const [saveState, setSaveState] = useState<SettingsSaveState>('idle')
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  const queueRef = useRef<SettingsSyncQueue | null>(null)
+  if (!queueRef.current) {
+    queueRef.current = new SettingsSyncQueue(
+      SETTINGS_DEFAULTS,
+      async (delta) => {
+        const { settings: confirmed } = await trackerApi.updateSettings(delta)
+        return confirmed
+      },
+      async (next) => {
+        await settingsRepo.writeCache(next)
+      }
+    )
+  }
+
+  useEffect(() => {
+    const q = queueRef.current!
+    return q.subscribe(() => {
+      setSettings(q.getSnapshot())
+      setSaveState(q.saveState)
+      setSaveError(q.lastError)
+    })
+  }, [])
 
   const refresh = useCallback(
     async (forceNetwork = false) => {
-      // Always render from cache first (instant paint).
+      const q = queueRef.current!
       const cached = await settingsRepo.getCached()
-      setSettings(cached)
+      await q.reconcileFromServer(cached)
 
       const stale = await settingsRepo.isStale()
       if (!forceNetwork && !stale) return
 
-      setSyncing(true)
       try {
         const { settings: remote } = await trackerApi.getSettings()
-        await settingsRepo.writeCache(remote)
-        setSettings(remote)
+        await q.reconcileFromServer(remote)
       } catch (err) {
-        // Network unavailable – cached values remain in use, that's fine.
         console.warn('[SettingsScreen] getSettings failed, using cache:', err)
-      } finally {
-        setSyncing(false)
       }
     },
     [settingsRepo]
   )
 
-  /** Optimistically update local state + cache then sync to server. */
-  const patch = useCallback(
-    async (delta: SettingsPatch) => {
-      const seq = ++patchSeqRef.current
+  const patch = useCallback(async (delta: SettingsPatch) => {
+    await queueRef.current!.enqueue(delta)
+    appEvents.emit('settings:changed')
+  }, [])
 
-      // 1. Optimistic local update
-      await settingsRepo.applyOptimisticPatch(delta)
-      const updated = await settingsRepo.getCached()
-      setSettings(updated)
-      appEvents.emit('settings:changed')
+  const retryFailed = useCallback(async () => {
+    await queueRef.current!.retryFailed()
+    appEvents.emit('settings:changed')
+  }, [])
 
-      // 2. Network sync (fire-and-forget; we reconcile from server response)
-      try {
-        const { settings: confirmed } = await trackerApi.updateSettings(delta)
-        // Only write if this is still the latest patch (not superseded by another call)
-        if (seq === patchSeqRef.current) {
-          await settingsRepo.writeCache(confirmed)
-          setSettings(confirmed)
-        }
-      } catch (err) {
-        console.warn('[SettingsScreen] updateSettings failed, local optimistic retained:', err)
-      }
-    },
-    [settingsRepo]
-  )
-
-  return { settings, syncing, refresh, patch }
+  return { settings, saveState, saveError, retryFailed, refresh, patch }
 }
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 
 export function SettingsScreen() {
   const { user, logout } = useAuth()
@@ -109,15 +116,16 @@ export function SettingsScreen() {
   const outboxRepo = useMemo(() => new OutboxRepository(db), [db])
   const settingsRepo = useMemo(() => new SettingsRepository(db), [db])
 
-  const { settings, syncing, refresh, patch } = useSettingsSync(settingsRepo)
+  const { settings, saveState, saveError, retryFailed, refresh, patch } =
+    useSettingsSync(settingsRepo)
 
-  const [pendingCount, setPendingCount] = useState<number>(0)
-  const [draining, setDraining] = useState<boolean>(false)
-  const [syncingCalendar, setSyncingCalendar] = useState<boolean>(false)
-  const [leaveModalVisible, setLeaveModalVisible] = useState<boolean>(false)
-  const [resettingOnboarding, setResettingOnboarding] = useState<boolean>(false)
+  const [activeSubpage, setActiveSubpage] = useState<SubpageKey>(null)
+  const [pendingCount, setPendingCount] = useState(0)
+  const [draining, setDraining] = useState(false)
+  const [syncingCalendar, setSyncingCalendar] = useState(false)
+  const [leaveModalVisible, setLeaveModalVisible] = useState(false)
+  const [resettingOnboarding, setResettingOnboarding] = useState(false)
   const [defaultCalendarView, setDefaultCalendarView] = useState<'month' | 'week' | 'day'>('month')
-  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(true)
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -132,22 +140,22 @@ export function SettingsScreen() {
     useCallback(() => {
       void refreshPendingCount()
       void refreshEntitlements()
-      // Load settings from cache immediately, then re-fetch if stale.
       void refresh()
+      void SecureStore.getItemAsync('tracker.calendar.defaultView')
+        .then((v) => {
+          if (v === 'month' || v === 'week' || v === 'day') setDefaultCalendarView(v)
+        })
+        .catch(() => {})
     }, [refreshPendingCount, refreshEntitlements, refresh])
   )
 
   const handleDrainOutbox = async () => {
     setDraining(true)
     try {
-      const result = await drainOutbox(db)
+      await drainOutbox(db)
       await refreshPendingCount()
-      Alert.alert(
-        'Outbox Sync Completed',
-        `Processed ${result.processed} mutations with ${result.errors} errors.`
-      )
-    } catch (err) {
-      Alert.alert('Outbox Sync Failed', err instanceof Error ? err.message : 'Unknown error')
+    } catch {
+      Alert.alert('Sync Failed', 'Could not upload pending changes. Check your connection.')
     } finally {
       setDraining(false)
     }
@@ -157,703 +165,613 @@ export function SettingsScreen() {
     setSyncingCalendar(true)
     try {
       await trackerApi.syncCalendar()
-      Alert.alert('Calendar Synced', 'Google Calendar 2-way sync successfully updated.')
+      appEvents.emit('calendar:changed')
+      Alert.alert('Calendar Synced', 'Google Calendar events updated.')
     } catch (err) {
-      Alert.alert(
-        'Calendar Sync Failed',
-        err instanceof Error ? err.message : 'Unable to sync calendar'
-      )
+      Alert.alert('Calendar Sync', err instanceof Error ? err.message : 'Unable to sync Google Calendar.')
     } finally {
       setSyncingCalendar(false)
     }
   }
 
-  const handleResetOnboarding = () => {
-    Alert.alert(
-      'Reset Onboarding',
-      'Reset onboarding state to NOT_STARTED for testing? You will be navigated to the onboarding wizard.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset',
-          style: 'destructive',
-          onPress: async () => {
-            setResettingOnboarding(true)
-            try {
-              await trackerApi.resetOnboarding()
-              await db.execAsync('DELETE FROM onboarding_state;')
-              fastCache.clear()
-              router.replace('/(app)/onboarding')
-            } catch (err) {
-              Alert.alert(
-                'Reset Failed',
-                err instanceof Error ? err.message : 'Failed to reset onboarding'
-              )
-            } finally {
-              setResettingOnboarding(false)
-            }
-          },
+  const handleExportBackup = async () => {
+    try {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        user: {
+          id: user?.id ?? null,
+          username: user?.username ?? null,
+          email: user?.email ?? null,
         },
-      ]
-    )
+        settings,
+        preferences: {
+          themeMode: mode,
+          accent,
+          defaultCalendarView,
+        },
+      }
+      await Share.share({
+        title: 'Tracker Settings Backup',
+        message: JSON.stringify(payload, null, 2),
+      })
+    } catch (err) {
+      Alert.alert('Export Failed', err instanceof Error ? err.message : 'Unable to export backup.')
+    }
   }
 
   const handleSignOut = () => {
-    Alert.alert(
-      'Sign out',
-      'Are you sure you want to sign out? Your session token will be removed from this device.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign out',
-          style: 'destructive',
-          onPress: () => {
-            void logout().then(() => {
-              router.replace('/(auth)/login')
-            })
-          },
+    Alert.alert('Sign out', 'Sign out of Tracker on this device?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign out',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await logout()
+          } catch (err) {
+            Alert.alert(
+              'Sign out failed',
+              err instanceof Error ? err.message : 'Unable to sign out.'
+            )
+          }
         },
-      ]
-    )
-  }
-
-  // Appearance change handlers -------------------------------------------------
-
-  const handleThemeMode = (m: ThemeMode) => {
-    setMode(m)
-    // accent lives in SecureStore (ThemeContext), not server settings.
-    // theme mode is device-local; no server sync needed.
-  }
-
-  const handleAccent = (key: string) => {
-    setAccent(key as Parameters<typeof setAccent>[0])
-    // Sync the accent choice to the server so it persists across devices.
-    void patch({ appearance: { accent: key } })
-  }
-
-  const handleAnimationsToggle = (value: boolean) => {
-    void patch({ appearance: { animations: value ? 'on' : 'off' } })
-  }
-
-  const handleFontSize = (size: 'sm' | 'md' | 'lg') => {
-    void patch({ appearance: { fontSize: size } })
-  }
-
-  // Work hours handlers --------------------------------------------------------
-
-  const handleWeeklyGoalChange = (delta: number) => {
-    const current = settings.workHours.weeklyGoal
-    const next = Math.min(168, Math.max(1, current + delta))
-    void patch({ workHours: { weeklyGoal: next } })
+      },
+    ])
   }
 
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.text }]}>Settings & More</Text>
+        <Text style={[styles.title, { color: colors.text }]}>Settings</Text>
         <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-          Account, theme, work hours, offline queue, and Google Calendar.
+          Account and app preferences
         </Text>
+        {saveState === 'saving' ? (
+          <Text style={[styles.saveBadge, { color: colors.primary }]}>Saving...</Text>
+        ) : saveState === 'saved' ? (
+          <Text style={[styles.saveBadge, { color: colors.success }]}>Saved</Text>
+        ) : saveState === 'error' ? (
+          <TouchableOpacity onPress={() => void retryFailed()} accessibilityRole="button">
+            <Text style={[styles.saveBadge, { color: colors.danger }]}>
+              {saveError || "Couldn't save"} · Tap to retry
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
-      {/* Appearance & Themes Card */}
-      <Card style={styles.card}>
-        <View style={styles.iconHeadingWrap}>
-          <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
-            <TrackerIcon name="sparkles" size="sm" color={colors.primary} />
-          </View>
-          <View style={styles.copyWrap}>
-            <Text style={[styles.cardHeading, { color: colors.text }]}>Appearance & Theme</Text>
-            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-              Customize mode (Dark, Light, System) and accent colors.
-            </Text>
-          </View>
-        </View>
-
-        {/* Theme Mode */}
-        <Text style={[styles.subLabel, { color: colors.textMuted }]}>THEME MODE</Text>
-        <View style={styles.row}>
-          {(['system', 'dark', 'light'] as ThemeMode[]).map((m) => {
-            const active = mode === m
-            return (
-              <TouchableOpacity
-                key={m}
-                onPress={() => handleThemeMode(m)}
-                style={[
-                  styles.chip,
-                  { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
-                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`Theme mode ${m}`}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    { color: colors.textMuted },
-                    active && { color: colors.white, fontWeight: '700' },
-                  ]}
-                >
-                  {m === 'system' ? 'System' : m === 'dark' ? 'Dark' : 'Light'}
-                </Text>
-              </TouchableOpacity>
-            )
-          })}
-        </View>
-
-        {/* Accent Color */}
-        <Text style={[styles.subLabel, { color: colors.textMuted }]}>ACCENT COLOR</Text>
-        <View style={styles.accentGrid}>
-          {ACCENT_OPTIONS.map((opt) => {
-            const isSelected = accent === opt.key
-            return (
-              <TouchableOpacity
-                key={opt.key}
-                onPress={() => handleAccent(opt.key)}
-                style={[
-                  styles.accentSwatch,
-                  { backgroundColor: opt.color },
-                  isSelected && [styles.accentSwatchActive, { borderColor: colors.text }],
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`Select accent ${opt.label}`}
-              >
-                {isSelected ? <TrackerIcon name="check" size="xs" color={colors.white} /> : null}
-              </TouchableOpacity>
-            )
-          })}
-        </View>
-
-        {/* Font Size */}
-        <Text style={[styles.subLabel, { color: colors.textMuted }]}>FONT SIZE</Text>
-        <View style={styles.row}>
-          {(['sm', 'md', 'lg'] as const).map((size) => {
-            const active = settings.appearance.fontSize === size
-            return (
-              <TouchableOpacity
-                key={size}
-                onPress={() => handleFontSize(size)}
-                style={[
-                  styles.chip,
-                  { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
-                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`Font size ${size}`}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    { color: colors.textMuted },
-                    active && { color: colors.white, fontWeight: '700' },
-                  ]}
-                >
-                  {size === 'sm' ? 'Small' : size === 'md' ? 'Medium' : 'Large'}
-                </Text>
-              </TouchableOpacity>
-            )
-          })}
-        </View>
-
-        {/* Animations */}
-        <View style={styles.rowBetween}>
-          <View style={styles.copyWrap}>
-            <Text style={[styles.cardHeading, { color: colors.text }]}>Animations</Text>
-            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-              Enable or disable UI motion effects.
-            </Text>
-          </View>
-          <Switch
-            value={settings.appearance.animations === 'on'}
-            onValueChange={handleAnimationsToggle}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.white}
-            accessibilityLabel="Toggle animations"
-          />
-        </View>
-      </Card>
-
-      {/* Work Hours Card */}
-      <Card style={styles.card}>
-        <View style={styles.iconHeadingWrap}>
-          <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
-            <TrackerIcon name="clock" size="sm" color={colors.primary} />
-          </View>
-          <View style={styles.copyWrap}>
-            <Text style={[styles.cardHeading, { color: colors.text }]}>Work Hours</Text>
-            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-              Configure your weekly goal and work schedule.
-              {syncing ? ' Syncing…' : ''}
-            </Text>
-          </View>
-        </View>
-
-        {/* Weekly Goal */}
-        <Text style={[styles.subLabel, { color: colors.textMuted }]}>WEEKLY GOAL (HOURS)</Text>
-        <View style={styles.rowBetween}>
-          <TouchableOpacity
-            onPress={() => handleWeeklyGoalChange(-1)}
-            style={[styles.stepper, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
-            accessibilityLabel="Decrease weekly goal"
+      {/* Profile Summary (No redundant Pro badge) */}
+      <Card style={styles.profileCard}>
+        <View style={styles.profileRow}>
+          <View
+            style={[
+              styles.avatarCircle,
+              { backgroundColor: `${colors.primary}22`, borderColor: colors.primary },
+            ]}
           >
-            <Text style={[styles.stepperText, { color: colors.text }]}>−</Text>
-          </TouchableOpacity>
-          <Text style={[styles.goalValue, { color: colors.text }]}>
-            {settings.workHours.weeklyGoal}h
-          </Text>
-          <TouchableOpacity
-            onPress={() => handleWeeklyGoalChange(+1)}
-            style={[styles.stepper, { backgroundColor: colors.surfaceRaised, borderColor: colors.border }]}
-            accessibilityLabel="Increase weekly goal"
-          >
-            <Text style={[styles.stepperText, { color: colors.text }]}>+</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Start of Week */}
-        <Text style={[styles.subLabel, { color: colors.textMuted }]}>START OF WEEK</Text>
-        <View style={styles.row}>
-          {(['monday', 'sunday'] as const).map((day) => {
-            const active = settings.workHours.startOfWeek === day
-            return (
-              <TouchableOpacity
-                key={day}
-                onPress={() => void patch({ workHours: { startOfWeek: day } })}
-                style={[
-                  styles.chip,
-                  { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
-                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`Start week on ${day}`}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    { color: colors.textMuted },
-                    active && { color: colors.white, fontWeight: '700' },
-                  ]}
-                >
-                  {day.charAt(0).toUpperCase() + day.slice(1)}
-                </Text>
-              </TouchableOpacity>
-            )
-          })}
-        </View>
-      </Card>
-
-      {/* Subscription Card */}
-      <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={() => router.push('/(app)/billing')}
-        accessibilityRole="button"
-        accessibilityLabel="Open Subscription and Billing"
-      >
-        <Card style={styles.card}>
-          <View style={styles.rowBetween}>
-            <View style={styles.iconHeadingWrap}>
-              <View
-                style={[
-                  styles.iconWrap,
-                  { backgroundColor: isPro ? colors.warningSubtle : colors.primarySubtle },
-                ]}
-              >
-                <TrackerIcon
-                  name={isPro ? 'crown' : 'shield'}
-                  size="sm"
-                  color={isPro ? colors.warning : colors.primary}
-                />
-              </View>
-              <View style={styles.copyWrap}>
-                <View style={styles.planHeaderRow}>
-                  <Text style={[styles.cardHeading, { color: colors.text }]}>Subscription</Text>
-                  <View
-                    style={[
-                      styles.planBadge,
-                      { backgroundColor: isPro ? colors.warningSubtle : colors.surfaceRaised },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.planBadgeText,
-                        { color: isPro ? colors.warning : colors.textMuted },
-                      ]}
-                    >
-                      {isPro ? 'PRO ⚡' : 'FREE'}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-                  {isPro
-                    ? 'Active plan, capabilities & recent payments — tap to view.'
-                    : 'Essential tracking active — tap to view plans & payments.'}
-                </Text>
-              </View>
-            </View>
-            <TrackerIcon name="chevron-right" size="sm" color={colors.textSubtle} />
+            <Text style={[styles.avatarText, { color: colors.primary }]}>
+              {(user?.username || 'U').slice(0, 2).toUpperCase()}
+            </Text>
           </View>
-        </Card>
-      </TouchableOpacity>
-
-      {/* Offline Outbox Card */}
-      <Card style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.iconHeadingWrap}>
-            <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
-              <TrackerIcon name="upload" size="sm" color={colors.primary} />
-            </View>
-            <View style={styles.copyWrap}>
-              <Text style={[styles.cardHeading, { color: colors.text }]}>Offline Outbox Queue</Text>
-              <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-                {pendingCount === 0
-                  ? 'All changes uploaded to server.'
-                  : `${pendingCount} pending mutation${pendingCount === 1 ? '' : 's'} waiting to sync.`}
-              </Text>
-            </View>
-          </View>
-          <Button
-            label={draining ? 'Syncing...' : 'Sync Now'}
-            size="sm"
-            onPress={handleDrainOutbox}
-            disabled={draining || pendingCount === 0}
-            accessibilityLabel="Sync Outbox"
-          />
-        </View>
-      </Card>
-
-      {/* Google Calendar Card */}
-      <Card style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.iconHeadingWrap}>
-            <View style={[styles.iconWrap, { backgroundColor: `${colors.sky}22` }]}>
-              <TrackerIcon name="calendar" size="sm" color={colors.sky} />
-            </View>
-            <View style={styles.copyWrap}>
-              <Text style={[styles.cardHeading, { color: colors.text }]}>Google Calendar Sync</Text>
-              <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-                Bi-directional sync between Tracker tasks and your Google account.
-              </Text>
-            </View>
-          </View>
-          <Button
-            label={syncingCalendar ? 'Syncing...' : 'Sync'}
-            variant="outline"
-            size="sm"
-            onPress={handleSyncCalendar}
-            disabled={syncingCalendar}
-            accessibilityLabel="Sync Google Calendar"
-          />
-        </View>
-      </Card>
-
-      {/* Calendar & Notifications Card */}
-      <Card style={styles.card}>
-        <View style={styles.iconHeadingWrap}>
-          <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
-            <TrackerIcon name="calendar" size="sm" color={colors.primary} />
-          </View>
-          <View style={styles.copyWrap}>
-            <Text style={[styles.cardHeading, { color: colors.text }]}>Calendar & Notifications</Text>
-            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-              Default calendar view and deadline reminder preferences.
+          <View style={styles.profileCopy}>
+            <Text style={[styles.profileName, { color: colors.text }]}>
+              {user?.username ?? 'Tracker User'}
+            </Text>
+            <Text style={[styles.profileEmail, { color: colors.textMuted }]}>
+              {user?.email || (user?.isOwner ? 'Owner' : 'Member')}
             </Text>
           </View>
         </View>
-
-        <Text style={[styles.subLabel, { color: colors.textMuted }]}>DEFAULT CALENDAR VIEW</Text>
-        <View style={styles.row}>
-          {(['month', 'week', 'day'] as const).map((view) => {
-            const active = defaultCalendarView === view
-            return (
-              <TouchableOpacity
-                key={view}
-                onPress={() => {
-                  setDefaultCalendarView(view)
-                  void SecureStore.setItemAsync('tracker.calendar.defaultView', view)
-                }}
-                style={[
-                  styles.chip,
-                  { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
-                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`Default calendar view ${view}`}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    { color: colors.textMuted },
-                    active && { color: colors.white, fontWeight: '700' },
-                  ]}
-                >
-                  {view.charAt(0).toUpperCase() + view.slice(1)}
-                </Text>
-              </TouchableOpacity>
-            )
-          })}
-        </View>
-
-        <View style={[styles.rowBetween, { marginTop: spacing.xs }]}>
-          <View style={styles.copyWrap}>
-            <Text style={[styles.label, { color: colors.text }]}>Reminders & Alerts</Text>
-            <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-              Notify on upcoming deadlines and work sessions
-            </Text>
-          </View>
-          <Switch
-            value={notificationsEnabled}
-            onValueChange={(next) => {
-              setNotificationsEnabled(next)
-              void SecureStore.setItemAsync('tracker.notifications.enabled', String(next))
-            }}
-            trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
-          />
-        </View>
       </Card>
 
-      {/* Time Off Card */}
-      <Card style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.iconHeadingWrap}>
-            <View style={[styles.iconWrap, { backgroundColor: colors.warningSubtle }]}>
-              <TrackerIcon name="calendar" size="sm" color={colors.warning} />
-            </View>
-            <View style={styles.copyWrap}>
-              <Text style={[styles.cardHeading, { color: colors.text }]}>Time Off & Leave</Text>
-              <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-                View entitlements, remaining balances, and submit leave requests.
-              </Text>
-            </View>
-          </View>
-          <Button
-            label="Manage"
-            variant="outline"
-            size="sm"
-            onPress={() => setLeaveModalVisible(true)}
-            accessibilityLabel="Manage Time Off and Leave"
-          />
-        </View>
-      </Card>
+      <SettingsGroup title="Preferences">
+        <SettingsRow
+          icon="sparkles"
+          title="Appearance"
+          subtitle={`${mode.toUpperCase()} · ${accent} · ${settings.appearance.fontSize.toUpperCase()}`}
+          onPress={() => setActiveSubpage('appearance')}
+        />
+        <SettingsRow
+          icon="clock"
+          title="Work"
+          subtitle={`${settings.workHours.weeklyGoal}h/week · Starts ${settings.workHours.startOfWeek}`}
+          onPress={() => setActiveSubpage('work')}
+        />
+        <SettingsRow
+          icon="calendar"
+          title="Calendar"
+          subtitle={`${defaultCalendarView.toUpperCase()} view · Google Calendar`}
+          onPress={() => setActiveSubpage('calendar')}
+          showDivider={false}
+        />
+      </SettingsGroup>
 
-      {/* Bin Card */}
-      <Card style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.iconHeadingWrap}>
-            <View style={[styles.iconWrap, { backgroundColor: colors.coralSubtle }]}>
-              <TrackerIcon name="trash" size="sm" color={colors.coral} />
-            </View>
-            <View style={styles.copyWrap}>
-              <Text style={[styles.cardHeading, { color: colors.text }]}>Bin / Recovery</Text>
-              <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-                Recover soft-deleted journals, habits, notes, vault files, and weight records.
-              </Text>
-            </View>
-          </View>
-          <Button
-            label="Open"
-            variant="outline"
-            size="sm"
-            onPress={() => router.push('/(app)/bin')}
-            accessibilityLabel="Open Bin"
-          />
-        </View>
-      </Card>
+      <SettingsGroup title="Account & Services">
+        <SettingsRow
+          icon={isPro ? 'crown' : 'shield'}
+          iconColor={isPro ? colors.warning : colors.primary}
+          title="Billing"
+          subtitle={isPro ? 'Active plan & payment history' : 'View plans & payment history'}
+          badge={isPro ? 'PRO' : 'FREE'}
+          onPress={() => router.push('/(app)/billing')}
+        />
+        <SettingsRow
+          icon="calendar"
+          iconColor={colors.warning}
+          title="Leave"
+          subtitle="Balances and time-off requests"
+          onPress={() => setLeaveModalVisible(true)}
+          showDivider={false}
+        />
+      </SettingsGroup>
 
-      {/* Account Card */}
-      <Card style={styles.card}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Account</Text>
-        <View style={styles.infoRow}>
-          <Text style={[styles.label, { color: colors.textMuted }]}>Username</Text>
-          <Text style={[styles.value, { color: colors.text }]}>{user?.username ?? '—'}</Text>
-        </View>
-        {user?.email ? (
-          <View style={styles.infoRow}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>Email</Text>
-            <Text style={[styles.value, { color: colors.text }]}>{user.email}</Text>
-          </View>
-        ) : null}
-        <View style={styles.infoRow}>
-          <Text style={[styles.label, { color: colors.textMuted }]}>Account Role</Text>
-          <Text style={[styles.value, { color: colors.text }]}>
-            {user?.isOwner ? 'Owner / Admin' : 'Member'}
-          </Text>
-        </View>
-      </Card>
-
-      {/* Developer & Testing Card */}
-      <Card style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.iconHeadingWrap}>
-            <View style={[styles.iconWrap, { backgroundColor: `${colors.primary}22` }]}>
-              <TrackerIcon name="wrench" size="sm" color={colors.primary} />
-            </View>
-            <View style={styles.copyWrap}>
-              <Text style={[styles.cardHeading, { color: colors.text }]}>Developer & Testing</Text>
-              <Text style={[styles.cardSubtext, { color: colors.textMuted }]}>
-                Reset onboarding state to test first-day setup flow.
-              </Text>
-            </View>
-          </View>
-          <Button
-            label={resettingOnboarding ? 'Resetting...' : 'Reset'}
-            variant="outline"
-            size="sm"
-            onPress={handleResetOnboarding}
-            disabled={resettingOnboarding}
-            accessibilityLabel="Reset Onboarding for Testing"
-          />
-        </View>
-      </Card>
-
-      {/* Offline Architecture Info */}
-      <Card style={styles.card}>
-        <View style={styles.rowBetween}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>Offline & Local Storage</Text>
-          <Button
-            label="Clear Cache"
-            variant="outline"
-            size="sm"
-            onPress={() => {
-              fastCache.clear()
-              void refresh(true)
-              Alert.alert('Cache Cleared', 'In-memory cache cleared and synced with server.')
-            }}
-            accessibilityLabel="Clear local in-memory cache"
-          />
-        </View>
-        <Text style={[styles.body, { color: colors.textMuted }]}>
-          The mobile client caches activities, calendar events, work sessions, journal entries,
-          notes, and settings locally in SQLite for rapid offline viewing. Auth tokens and theme
-          preferences are secured inside Android Keystore / iOS Keychain via Expo SecureStore.
-        </Text>
-      </Card>
+      <SettingsGroup title="Data">
+        <SettingsRow
+          icon="upload"
+          title="Sync"
+          subtitle={
+            pendingCount === 0
+              ? 'No pending uploads'
+              : `${pendingCount} pending change${pendingCount === 1 ? '' : 's'}`
+          }
+          onPress={() => setActiveSubpage('sync')}
+        />
+        <SettingsRow
+          icon="download"
+          title="Backup"
+          subtitle="Export JSON backup & temporary cache"
+          onPress={() => setActiveSubpage('storage')}
+        />
+        <SettingsRow
+          icon="shield"
+          title="Security"
+          subtitle="Device Keystore encryption active"
+          onPress={() => setActiveSubpage('security')}
+        />
+        <SettingsRow
+          icon="trash"
+          iconColor={colors.coral}
+          title="Recently Deleted"
+          subtitle="Restore or permanently delete items"
+          onPress={() => router.push('/(app)/bin')}
+          showDivider={false}
+        />
+      </SettingsGroup>
 
       <Button
         label="Sign out"
         onPress={handleSignOut}
         size="lg"
-        style={styles.signOutButton}
         variant="destructive"
         accessibilityLabel="Sign out of Tracker"
       />
 
       <LeaveModal visible={leaveModalVisible} onClose={() => setLeaveModalVisible(false)} />
+
+      {/* Focused Subpage Modal */}
+      <Modal
+        visible={activeSubpage !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveSubpage(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {activeSubpage === 'appearance'
+                  ? 'Appearance'
+                  : activeSubpage === 'work'
+                    ? 'Work'
+                    : activeSubpage === 'calendar'
+                      ? 'Calendar'
+                      : activeSubpage === 'sync'
+                        ? 'Sync'
+                        : activeSubpage === 'storage'
+                          ? 'Backup'
+                          : 'Security'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setActiveSubpage(null)}
+                style={styles.closeBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Close settings subpage"
+              >
+                <TrackerIcon name="x" size="sm" color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.modalBody}>
+              {activeSubpage === 'appearance' ? (
+                <>
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>THEME MODE</Text>
+                  <View style={styles.row}>
+                    {(['system', 'dark', 'light'] as ThemeMode[]).map((m) => {
+                      const active = mode === m
+                      return (
+                        <TouchableOpacity
+                          key={m}
+                          onPress={() => setMode(m)}
+                          style={[
+                            styles.chip,
+                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                            {m === 'system' ? 'System' : m === 'dark' ? 'Dark' : 'Light'}
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>ACCENT COLOR</Text>
+                  <View style={styles.accentGrid}>
+                    {ACCENT_OPTIONS.map((opt) => {
+                      const isSelected = accent === opt.key
+                      return (
+                        <TouchableOpacity
+                          key={opt.key}
+                          onPress={() => {
+                            setAccent(opt.key)
+                            void patch({ appearance: { accent: opt.key } })
+                          }}
+                          style={styles.accentTouch}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Accent ${opt.label}`}
+                        >
+                          <View
+                            style={[
+                              styles.accentDot,
+                              { backgroundColor: opt.color },
+                              isSelected && { borderWidth: 2.5, borderColor: colors.text },
+                            ]}
+                          >
+                            {isSelected ? <TrackerIcon name="check" size="xs" color={colors.white} /> : null}
+                          </View>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>FONT SIZE</Text>
+                  <View style={styles.row}>
+                    {(['sm', 'md', 'lg'] as const).map((size) => {
+                      const active = settings.appearance.fontSize === size
+                      return (
+                        <TouchableOpacity
+                          key={size}
+                          onPress={() => void patch({ appearance: { fontSize: size } })}
+                          style={[
+                            styles.chip,
+                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                            {size.toUpperCase()}
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <View style={styles.switchRow}>
+                    <Text style={[styles.switchLabel, { color: colors.text }]}>Animations</Text>
+                    <Switch
+                      value={settings.appearance.animations === 'on'}
+                      onValueChange={(v) =>
+                        void patch({ appearance: { animations: v ? 'on' : 'off' } })
+                      }
+                      trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
+                    />
+                  </View>
+                </>
+              ) : null}
+
+              {activeSubpage === 'work' ? (
+                <>
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>WEEKLY GOAL (HOURS)</Text>
+                  <View style={styles.row}>
+                    <Button
+                      label="- 1h"
+                      variant="outline"
+                      size="sm"
+                      onPress={() =>
+                        void patch({
+                          workHours: { weeklyGoal: Math.max(0, settings.workHours.weeklyGoal - 1) },
+                        })
+                      }
+                    />
+                    <Text style={[styles.goalValue, { color: colors.text }]}>
+                      {settings.workHours.weeklyGoal}h
+                    </Text>
+                    <Button
+                      label="+ 1h"
+                      variant="outline"
+                      size="sm"
+                      onPress={() =>
+                        void patch({
+                          workHours: { weeklyGoal: Math.min(168, settings.workHours.weeklyGoal + 1) },
+                        })
+                      }
+                    />
+                  </View>
+
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>WORKING HOURS</Text>
+                  <View style={styles.row}>
+                    {(['09:00–18:00', '10:00–19:00', '08:00–17:00'] as const).map((preset) => {
+                      const [start, end] = preset.split('–')
+                      const active =
+                        settings.workHours.workingHoursStart === start &&
+                        settings.workHours.workingHoursEnd === end
+                      return (
+                        <TouchableOpacity
+                          key={preset}
+                          onPress={() =>
+                            void patch({
+                              workHours: { workingHoursStart: start, workingHoursEnd: end },
+                            })
+                          }
+                          style={[
+                            styles.chip,
+                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                            {preset}
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>START OF WEEK</Text>
+                  <View style={styles.row}>
+                    {(['monday', 'sunday'] as const).map((day) => {
+                      const active = settings.workHours.startOfWeek === day
+                      return (
+                        <TouchableOpacity
+                          key={day}
+                          onPress={() => void patch({ workHours: { startOfWeek: day } })}
+                          style={[
+                            styles.chip,
+                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                            {day.charAt(0).toUpperCase() + day.slice(1)}
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+                </>
+              ) : null}
+
+              {activeSubpage === 'calendar' ? (
+                <>
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>DEFAULT VIEW</Text>
+                  <View style={styles.row}>
+                    {(['month', 'week', 'day'] as const).map((view) => {
+                      const active = defaultCalendarView === view
+                      return (
+                        <TouchableOpacity
+                          key={view}
+                          onPress={() => {
+                            setDefaultCalendarView(view)
+                            void SecureStore.setItemAsync('tracker.calendar.defaultView', view)
+                          }}
+                          style={[
+                            styles.chip,
+                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                            {view.charAt(0).toUpperCase() + view.slice(1)}
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <Button
+                    label={syncingCalendar ? 'Syncing Google Calendar...' : 'Sync Google Calendar'}
+                    variant="outline"
+                    disabled={syncingCalendar}
+                    onPress={() => void handleSyncCalendar()}
+                  />
+                </>
+              ) : null}
+
+              {activeSubpage === 'sync' ? (
+                <>
+                  <Text style={[styles.bodyText, { color: colors.textMuted }]}>
+                    {pendingCount === 0
+                      ? 'No pending uploads remain in the offline queue.'
+                      : `${pendingCount} pending mutation(s) waiting to sync.`}
+                  </Text>
+                  <Button
+                    label={draining ? 'Syncing...' : 'Sync Pending Changes'}
+                    disabled={draining || pendingCount === 0}
+                    onPress={() => void handleDrainOutbox()}
+                  />
+                </>
+              ) : null}
+
+              {activeSubpage === 'storage' ? (
+                <>
+                  <Button
+                    label="Export Settings Backup (JSON)"
+                    onPress={() => void handleExportBackup()}
+                  />
+                  <Button
+                    label="Clear Temporary In-Memory Cache"
+                    variant="outline"
+                    onPress={() => {
+                      fastCache.clear()
+                      void refresh(true)
+                      Alert.alert('Cache Cleared', 'Temporary in-memory cache cleared and settings refreshed.')
+                    }}
+                  />
+                </>
+              ) : null}
+
+              {activeSubpage === 'security' ? (
+                <Text style={[styles.bodyText, { color: colors.textMuted }]}>
+                  Auth tokens and local session credentials are encrypted in Device Keystore via Expo
+                  SecureStore.
+                </Text>
+              ) : null}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   )
 }
 
-// ---------------------------------------------------------------------------
-// Styles
-// ---------------------------------------------------------------------------
-
 const styles = StyleSheet.create({
-  header: { gap: spacing.xs },
+  header: { gap: 4 },
   title: {
-    fontSize: typography.hero.fontSize,
-    lineHeight: typography.hero.lineHeight,
+    fontSize: typography.xl.fontSize,
     fontWeight: '800',
   },
   subtitle: {
     fontSize: typography.sm.fontSize,
-    lineHeight: typography.sm.lineHeight,
   },
-  card: { gap: spacing.sm, padding: spacing.md },
-  rowBetween: {
+  saveBadge: {
+    fontSize: typography.xs.fontSize,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  profileCard: {
+    padding: spacing.md,
+  },
+  profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
+    gap: spacing.md,
   },
-  row: { flexDirection: 'row', gap: spacing.sm },
-  iconHeadingWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flex: 1,
-  },
-  iconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  avatarCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  copyWrap: { flex: 1, gap: 2 },
-  planHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+  avatarText: {
+    fontSize: typography.md.fontSize,
+    fontWeight: '800',
   },
-  planBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.sm,
+  profileCopy: {
+    flex: 1,
+    gap: 2,
   },
-  planBadgeText: { fontSize: 10, fontWeight: '800' },
-  cardHeading: {
+  profileName: {
     fontSize: typography.md.fontSize,
     fontWeight: '700',
   },
-  cardSubtext: { fontSize: typography.xs.fontSize },
-  subLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    marginTop: spacing.xs,
+  profileEmail: {
+    fontSize: typography.xs.fontSize,
   },
-  chip: {
+  modalOverlay: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: radius.sm,
-    borderWidth: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    maxHeight: '85%',
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderTopWidth: 1,
+    paddingBottom: spacing.xl,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+  },
+  modalTitle: {
+    fontSize: typography.lg.fontSize,
+    fontWeight: '800',
+  },
+  closeBtn: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipText: { fontSize: typography.xs.fontSize, fontWeight: '600' },
+  modalBody: {
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  subLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  chip: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  chipText: {
+    fontSize: typography.sm.fontSize,
+    fontWeight: '600',
+  },
   accentGrid: {
     flexDirection: 'row',
-    gap: spacing.sm,
-    paddingVertical: 4,
+    flexWrap: 'wrap',
+    gap: spacing.xs,
   },
-  accentSwatch: {
+  accentTouch: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accentDot: {
     width: 32,
     height: 32,
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  accentSwatchActive: { borderWidth: 3 },
-  stepper: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepperText: { fontSize: 22, fontWeight: '700', lineHeight: 26 },
-  goalValue: {
-    fontSize: typography.xl?.fontSize ?? 20,
-    fontWeight: '800',
-    textAlign: 'center',
-    flex: 1,
-  },
-  sectionTitle: {
-    fontSize: typography.sm.fontSize,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  infoRow: {
+  switchRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: layout.minTouchTarget,
   },
-  label: { fontSize: typography.sm.fontSize },
-  value: { fontSize: typography.sm.fontSize, fontWeight: '600' },
-  body: {
+  switchLabel: {
+    fontSize: typography.md.fontSize,
+    fontWeight: '600',
+  },
+  goalValue: {
+    fontSize: typography.lg.fontSize,
+    fontWeight: '800',
+    minWidth: 48,
+    textAlign: 'center',
+  },
+  bodyText: {
     fontSize: typography.sm.fontSize,
     lineHeight: typography.sm.lineHeight,
   },
-  signOutButton: { marginTop: spacing.sm, marginBottom: spacing.xl },
 })
