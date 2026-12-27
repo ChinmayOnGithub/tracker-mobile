@@ -977,7 +977,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                   label="Edit"
                   onPress={() => session && handleEditSession(session)}
                   size="sm"
-                  variant="outline"
+                  variant="primary"
                 />
                 <Button
                   disabled={actionLoading}
