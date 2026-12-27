@@ -268,7 +268,12 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      const fingerprint = JSON.stringify([date, workMode, inTime.trim() || null])
+      const normalizedStartTime = inTime.trim() ? to24hClock(inTime, timeFormat) : undefined
+      if (inTime.trim() && !normalizedStartTime) {
+        setError(timeFormat === '12h' ? 'Enter a valid start time, e.g. 9:30 AM' : 'Enter a valid start time in HH:mm format')
+        return
+      }
+      const fingerprint = JSON.stringify([date, workMode, normalizedStartTime || null])
       const requestId = startRequestIdRef.current?.fingerprint === fingerprint
         ? startRequestIdRef.current.id
         : createWorkSessionRequestId()
@@ -276,7 +281,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const res = await trackerApi.startWorkSession(
         date,
         workMode,
-        inTime.trim() || undefined,
+        normalizedStartTime,
         requestId
       )
       startRequestIdRef.current = null
@@ -1101,11 +1106,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               <View style={styles.inputRow}>
                 <Text style={styles.label}>Start Time (optional):</Text>
                 <TextInput
-                  placeholder="HH:mm (e.g. 09:30)"
+                  placeholder={timeFormat === '12h' ? 'h:mm AM/PM' : 'HH:mm (e.g. 09:30)'}
                   placeholderTextColor={colors.textMuted}
                   value={inTime}
                   onChangeText={setInTime}
-                  maxLength={5}
+                  maxLength={timeFormat === '12h' ? 8 : 5}
                   style={styles.timeInput}
                 />
               </View>
