@@ -21,8 +21,7 @@ export interface TrackerTabBarProps extends ExpoBottomTabBarProps {
 
 export function TrackerTabBar({
   state,
-  emitter,
-  navigateToTab,
+  navigation,
   insets: navInsets,
   moreOpen,
   onOpenMore,
@@ -43,14 +42,14 @@ export function TrackerTabBar({
     const targetRoute = state.routes.find((r) => r.name === routeName)
     if (!targetRoute) return
 
-    const event = emitter.emit({
+    const event = navigation.emit({
       type: 'tabPress',
       target: targetRoute.key,
       canPreventDefault: true,
     })
 
     if (activeRouteName !== routeName && !event.defaultPrevented) {
-      navigateToTab(targetRoute.key)
+      navigation.navigate(targetRoute.name as never)
     }
   }
 
