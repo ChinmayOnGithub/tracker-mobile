@@ -14,9 +14,21 @@ export function buildManualWorkSessionPayload(input: {
   id: string
   date: string
   mode: WorkMode
-  durationMinutes: number
+  durationMinutes?: number
+  inTime?: string
+  outTime?: string
+  timeZone?: string
 }) {
-  return { id: input.id, action: 'manual' as const, date: input.date, mode: input.mode, durationMinutes: input.durationMinutes }
+  return {
+    id: input.id,
+    action: 'manual' as const,
+    date: input.date,
+    mode: input.mode,
+    ...(input.durationMinutes !== undefined ? { durationMinutes: input.durationMinutes } : {}),
+    ...(input.inTime ? { inTime: input.inTime } : {}),
+    ...(input.outTime ? { outTime: input.outTime } : {}),
+    ...(input.timeZone ? { timeZone: input.timeZone } : {}),
+  }
 }
 
 export function buildWorkSessionMutationPayload(input: {
