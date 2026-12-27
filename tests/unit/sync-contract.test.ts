@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { SafeSyncEngine, syncEngine } from '@/sync'
+import { SafeSyncEngine, syncEngine } from '@/sync/engine'
 
 describe('Sync Engine & Server Contract Safety', () => {
   it('keeps full offline sync safely disabled until server multi-entity stream is audited', async () => {

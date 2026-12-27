@@ -368,7 +368,7 @@ export const trackerApi = {
   async pauseWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'pause', expectedVersion })),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'pause', expectedVersion, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
@@ -376,7 +376,7 @@ export const trackerApi = {
   async resumeWorkSession(id: string, expectedVersion: number) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'PATCH',
-      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'resume', expectedVersion })),
+      body: JSON.stringify(buildWorkSessionMutationPayload({ id, action: 'resume', expectedVersion, timeZone: deviceTimeZone() })),
       retries: 0,
     })
   },
@@ -552,7 +552,7 @@ export const trackerApi = {
     })
   },
 
-  async getCalendarMonth(month?: string, timezone?: string) {
+  async getCalendarMonth(month?: string, timezone = deviceTimeZone()) {
     const params = new URLSearchParams()
     if (month) params.set('month', month)
     if (timezone) params.set('timezone', timezone)
@@ -562,7 +562,7 @@ export const trackerApi = {
     )
   },
 
-  async getCalendarWeek(startDate: string, timezone?: string) {
+  async getCalendarWeek(startDate: string, timezone = deviceTimeZone()) {
     const params = new URLSearchParams({ startDate })
     if (timezone) params.set('timezone', timezone)
     return performFetch<{ week: CalendarWeekDTO }>(
@@ -570,9 +570,9 @@ export const trackerApi = {
     )
   },
 
-  async getCalendarDay(date: string) {
+  async getCalendarDay(date: string, timezone = deviceTimeZone()) {
     return performFetch<{ day: CalendarDayDTO }>(
-      `/api/mobile/v1/calendar/day?date=${encodeURIComponent(date)}`
+      `/api/mobile/v1/calendar/day?date=${encodeURIComponent(date)}&timezone=${encodeURIComponent(timezone)}`
     )
   },
 
