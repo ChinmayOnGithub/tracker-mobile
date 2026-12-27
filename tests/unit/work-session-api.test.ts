@@ -56,12 +56,19 @@ describe('Work-session API payload contract', () => {
     })
   })
 
-  it('includes the current revision for pause and resume', () => {
+  it('includes the current revision and timezone for pause and resume', () => {
     expect(buildWorkSessionMutationPayload({
       id: 'session-2',
       action: 'pause',
       expectedVersion: 3,
-    })).toEqual({ id: 'session-2', action: 'pause', expectedVersion: 3 })
+      timeZone: 'Asia/Kolkata',
+    })).toEqual({ id: 'session-2', action: 'pause', expectedVersion: 3, timeZone: 'Asia/Kolkata' })
+    expect(buildWorkSessionMutationPayload({
+      id: 'session-2',
+      action: 'resume',
+      expectedVersion: 4,
+      timeZone: 'Asia/Kolkata',
+    })).toEqual({ id: 'session-2', action: 'resume', expectedVersion: 4, timeZone: 'Asia/Kolkata' })
   })
 
   it('sends timezone and revision when editing a saved timed or manual session', () => {
