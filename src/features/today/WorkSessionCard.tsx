@@ -300,22 +300,32 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }
 
   const handleLogManual = async () => {
-    const hours = parseFloat(manualHours)
-    if (!Number.isFinite(hours) || hours < 0.25 || hours > 24) {
-      setError('Please enter a valid duration between 0.25 and 24 hours')
+    const hasStart = inTime.trim().length > 0
+    const hasEnd = outTime.trim().length > 0
+    const normalizedInTime = hasStart ? to24hClock(inTime, timeFormat) : null
+    const normalizedOutTime = hasEnd ? to24hClock(outTime, timeFormat) : null
+    const hasTimeRange = hasStart && hasEnd
+    if (hasStart !== hasEnd || (hasTimeRange && (!normalizedInTime || !normalizedOutTime || normalizedOutTime <= normalizedInTime))) {
+      setError(timeFormat === '12h' ? 'Enter a valid start and end time, with the end later than the start.' : 'Enter valid HH:mm start and end times, with the end later than the start.')
+      return
+    }
+    const hours = Number(manualHours)
+    if (!hasTimeRange && (!Number.isFinite(hours) || hours < 0.25 || hours > 24)) {
+      setError('Please enter a valid duration between 0.25 and 24 hours, or provide both start and end times.')
       return
     }
 
     setActionLoading(true)
     setError(null)
     try {
-      const durationMinutes = Math.round(hours * 60)
-      const fingerprint = JSON.stringify([date, workMode, durationMinutes])
+      const durationMinutes = hasTimeRange ? undefined : Math.round(hours * 60)
+      const timeRange = hasTimeRange ? { inTime: normalizedInTime!, outTime: normalizedOutTime! } : undefined
+      const fingerprint = JSON.stringify([date, workMode, durationMinutes, timeRange])
       const requestId = manualRequestIdRef.current?.fingerprint === fingerprint
         ? manualRequestIdRef.current.id
         : createWorkSessionRequestId()
       manualRequestIdRef.current = { fingerprint, id: requestId }
-      const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes, requestId)
+      const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes, requestId, timeRange)
       manualRequestIdRef.current = null
       setSession(res.session)
       invalidateWorkSessionCache()
@@ -1138,6 +1148,29 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             </View>
           ) : (
             <View style={styles.manualInputs}>
+              <Text style={styles.label}>Optional start and end time (otherwise enter hours)</Text>
+              <View style={styles.inputRow}>
+                <Text style={styles.label}>Start time:</Text>
+                <TextInput
+                  placeholder={timeFormat === '12h' ? '9:00 AM' : '09:00'}
+                  placeholderTextColor={colors.textMuted}
+                  value={inTime}
+                  onChangeText={setInTime}
+                  maxLength={timeFormat === '12h' ? 8 : 5}
+                  style={styles.timeInput}
+                />
+              </View>
+              <View style={styles.inputRow}>
+                <Text style={styles.label}>End time:</Text>
+                <TextInput
+                  placeholder={timeFormat === '12h' ? '5:30 PM' : '17:30'}
+                  placeholderTextColor={colors.textMuted}
+                  value={outTime}
+                  onChangeText={setOutTime}
+                  maxLength={timeFormat === '12h' ? 8 : 5}
+                  style={styles.timeInput}
+                />
+              </View>
               <View style={styles.inputRow}>
                 <Text style={styles.label}>Hours worked (2 decimal):</Text>
                 <TextInput
