@@ -419,8 +419,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const handleEditSession = (target: WorkSession) => {
     setEditingSessionId(target.id)
     setWorkMode(target.mode)
-    setInTime(from24hClock(target.inTime, timeFormat))
-    setOutTime(from24hClock(target.outTime, timeFormat))
+    setInTime(from24hClock(target.inTime || (target.startedAt ? new Date(target.startedAt).toTimeString().slice(0, 5) : ''), timeFormat))
+    setOutTime(from24hClock(target.outTime || (target.endedAt ? new Date(target.endedAt).toTimeString().slice(0, 5) : ''), timeFormat))
     setManualHours((getStoredSessionSeconds(target) / 3600).toFixed(2))
     setLoggingType('manual')
   }
@@ -430,7 +430,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     if (!target) return
 
     setError(null)
-    if (target.loggingMode === 'timer') {
+    const editingTimeRange = target.loggingMode === 'timer' || Boolean(target.startedAt && target.endedAt)
+    if (editingTimeRange) {
       const normalizedInTime = to24hClock(inTime, timeFormat)
       const normalizedOutTime = to24hClock(outTime, timeFormat)
       if (!normalizedInTime || !normalizedOutTime) {
@@ -451,7 +452,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
     setActionLoading(true)
     try {
-      if (target.loggingMode === 'timer') {
+      if (editingTimeRange) {
         await trackerApi.updateWorkSession(target.id, {
           mode: workMode,
           inTime: to24hClock(inTime, timeFormat)!,
@@ -1105,7 +1106,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           {/* Controls body */}
           {editingSessionId ? (
             <View style={styles.manualInputs}>
-              {sessionsForDate.find((item) => item.id === editingSessionId)?.loggingMode === 'timer' ? (
+              {(sessionsForDate.find((item) => item.id === editingSessionId)?.loggingMode === 'timer' || Boolean(sessionsForDate.find((item) => item.id === editingSessionId)?.startedAt && sessionsForDate.find((item) => item.id === editingSessionId)?.endedAt)) ? (
                 <>
                   <View style={styles.inputRow}>
                     <Text style={styles.label}>In time (HH:mm):</Text>
