@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -21,14 +20,31 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
-import java.net.URLEncoder
 
 class WorkWidgetProvider : AppWidgetProvider() {
+    enum class SyncOutcome {
+        SUCCESS,
+        UNAUTHENTICATED,
+        AUTH_EXPIRED,
+        NETWORK_ERROR
+    }
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        WorkWidgetSyncWorker.schedulePeriodicSync(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        WorkWidgetSyncWorker.cancelPeriodicSync(context)
+    }
+
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
@@ -36,6 +52,21 @@ class WorkWidgetProvider : AppWidgetProvider() {
     ) {
         for (appWidgetId in appWidgetIds) {
             updateAppWidget(context, appWidgetManager, appWidgetId)
+        }
+        WorkWidgetSyncWorker.schedulePeriodicSync(context)
+
+        val authPrefs = context.getSharedPreferences("TrackerWidgetAuth", Context.MODE_PRIVATE)
+        val apiUrl = authPrefs.getString("api_url", null)?.trimEnd('/')
+        val token = authPrefs.getString("auth_token", null)
+        if (!apiUrl.isNullOrEmpty() && !token.isNullOrEmpty()) {
+            val pendingResult = goAsync()
+            Thread {
+                try {
+                    refreshWorkSnapshot(context)
+                } finally {
+                    pendingResult.finish()
+                }
+            }.start()
         }
     }
 
@@ -62,7 +93,14 @@ class WorkWidgetProvider : AppWidgetProvider() {
 
         Thread {
             try {
-                handleWorkActionInBackground(context, action, sessionIdExtra, sessionVersionExtra, actionAtEpochMs, timeZoneId)
+                handleWorkActionInBackground(
+                    context,
+                    action,
+                    sessionIdExtra,
+                    sessionVersionExtra,
+                    actionAtEpochMs,
+                    timeZoneId
+                )
             } finally {
                 pendingResult.finish()
             }
@@ -75,8 +113,18 @@ class WorkWidgetProvider : AppWidgetProvider() {
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_SESSION_VERSION = "session_version"
 
+        private const val PREF_STORAGE = "TrackerWidgetStorage"
+        private const val KEY_SNAPSHOT = "tracker_widget_snapshot"
+        private const val KEY_LAST_SYNC_MS = "last_successful_sync_ms"
+        private const val KEY_SYNC_ERROR = "sync_error_state"
+        private const val STALE_THRESHOLD_MS = 30L * 60L * 1000L
+
         private fun localTodayStr(): String {
             return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        }
+
+        private fun formatShortTime(epochMs: Long): String {
+            return SimpleDateFormat("HH:mm", Locale.US).format(Date(epochMs))
         }
 
         private fun dpToPx(context: Context, dp: Int): Int {
@@ -87,8 +135,8 @@ class WorkWidgetProvider : AppWidgetProvider() {
             ).toInt()
         }
 
-        private fun openAppFallback(context: Context) {
-            val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker:///")).apply {
+        private fun openWorkScreen(context: Context) {
+            val launchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker:///work")).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             context.startActivity(launchIntent)
@@ -131,6 +179,121 @@ class WorkWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun buildWorkJsonFromServer(data: JSONObject): JSONObject {
+            val activeSession = data.optJSONObject("activeSession")
+            val sessionsForDate = data.optJSONArray("sessionsForDate")
+            val sessionForDate = data.optJSONObject("sessionForDate")
+
+            var totalDaySec = 0L
+            var lastDateSession: JSONObject? = sessionForDate
+            if (sessionsForDate != null && sessionsForDate.length() > 0) {
+                for (i in 0 until sessionsForDate.length()) {
+                    val s = sessionsForDate.optJSONObject(i) ?: continue
+                    totalDaySec += s.optLong("elapsedSeconds", s.optLong("durationSeconds", 0L))
+                    lastDateSession = s
+                }
+            } else if (sessionForDate != null) {
+                totalDaySec = sessionForDate.optLong("elapsedSeconds", sessionForDate.optLong("durationSeconds", 0L))
+            }
+
+            // Reconcile explicitly from server authority: never resurrect a finished/idle timer.
+            val primary = activeSession ?: lastDateSession
+            val rawStatus = primary?.optString("status", "IDLE")?.ifEmpty { "IDLE" } ?: "IDLE"
+            val primaryStatus = when (rawStatus) {
+                "ACTIVE", "PAUSED", "COMPLETED", "IDLE" -> rawStatus
+                else -> "IDLE"
+            }
+            val primaryElapsed = primary?.optLong("elapsedSeconds", primary.optLong("durationSeconds", 0L)) ?: 0L
+            val sid = primary?.optString("id", "") ?: ""
+
+            return JSONObject().apply {
+                put("sessionId", if (sid.isNotEmpty()) sid else JSONObject.NULL)
+                put("sessionVersion", primary?.optLong("version", -1L)?.takeIf { it > 0L } ?: JSONObject.NULL)
+                put("isActive", primaryStatus == "ACTIVE")
+                put("status", primaryStatus)
+                put("mode", primary?.optString("mode", "") ?: "")
+                put("elapsedSeconds", primaryElapsed)
+                put("dailyTotalHours", totalDaySec / 3600.0)
+                put("weeklyOfficeHours", data.optDouble("weeklyOfficeHours", 0.0))
+                put("weeklyTotalHours", data.optDouble("weeklyTotalHours", 0.0))
+                put("weeklyGoal", data.optDouble("weeklyGoal", 40.0))
+                put("activityName", "Work Tracker")
+            }
+        }
+
+        fun refreshWorkSnapshot(context: Context): SyncOutcome {
+            val authPrefs = context.getSharedPreferences("TrackerWidgetAuth", Context.MODE_PRIVATE)
+            val apiUrl = authPrefs.getString("api_url", null)?.trimEnd('/')
+            val token = authPrefs.getString("auth_token", null)
+            val prefs = context.getSharedPreferences(PREF_STORAGE, Context.MODE_PRIVATE)
+
+            if (apiUrl.isNullOrEmpty() || token.isNullOrEmpty()) {
+                prefs.edit().putString(KEY_SYNC_ERROR, "UNAUTHENTICATED").commit()
+                notifyAllWidgets(context)
+                return SyncOutcome.UNAUTHENTICATED
+            }
+
+            val today = localTodayStr()
+            val tz = URLEncoder.encode(TimeZone.getDefault().id, "UTF-8")
+            val endpoint = "$apiUrl/api/mobile/v1/work/session?date=$today&timeZone=$tz&_t=${System.currentTimeMillis()}"
+
+            return try {
+                val (code, body) = httpRequest(endpoint, "GET", token)
+                when {
+                    code == 401 -> {
+                        prefs.edit().putString(KEY_SYNC_ERROR, "AUTH_EXPIRED").commit()
+                        notifyAllWidgets(context)
+                        SyncOutcome.AUTH_EXPIRED
+                    }
+                    code in 200..299 -> {
+                        val data = JSONObject(body).optJSONObject("data")
+                        if (data != null) {
+                            val existingStr = prefs.getString(KEY_SNAPSHOT, null)
+                            val snapshot = if (!existingStr.isNullOrEmpty()) {
+                                runCatching { JSONObject(existingStr) }.getOrElse { JSONObject() }
+                            } else {
+                                JSONObject()
+                            }
+
+                            val nowMs = System.currentTimeMillis()
+                            snapshot.put("version", 1)
+                            snapshot.put("date", today)
+                            snapshot.put("generatedAtEpochMs", nowMs)
+                            snapshot.put("work", buildWorkJsonFromServer(data))
+                            if (!snapshot.has("today")) {
+                                snapshot.put("today", JSONObject().apply {
+                                    put("completedCount", 0)
+                                    put("totalCount", 0)
+                                    put("progressPercent", 0)
+                                })
+                            }
+
+                            prefs.edit()
+                                .putString(KEY_SNAPSHOT, snapshot.toString())
+                                .putLong(KEY_LAST_SYNC_MS, nowMs)
+                                .putString(KEY_SYNC_ERROR, "")
+                                .commit()
+                            notifyAllWidgets(context)
+                            SyncOutcome.SUCCESS
+                        } else {
+                            prefs.edit().putString(KEY_SYNC_ERROR, "NETWORK_ERROR").commit()
+                            notifyAllWidgets(context)
+                            SyncOutcome.NETWORK_ERROR
+                        }
+                    }
+                    else -> {
+                        prefs.edit().putString(KEY_SYNC_ERROR, "NETWORK_ERROR").commit()
+                        notifyAllWidgets(context)
+                        SyncOutcome.NETWORK_ERROR
+                    }
+                }
+            } catch (_: Exception) {
+                prefs.edit().putString(KEY_SYNC_ERROR, "NETWORK_ERROR").commit()
+                notifyAllWidgets(context)
+                SyncOutcome.NETWORK_ERROR
+            }
+        }
+
         private fun handleWorkActionInBackground(
             context: Context,
             action: String,
@@ -139,12 +302,20 @@ class WorkWidgetProvider : AppWidgetProvider() {
             actionAtEpochMs: Long,
             timeZoneId: String
         ) {
+            if (action == "refresh") {
+                val outcome = refreshWorkSnapshot(context)
+                if (outcome == SyncOutcome.AUTH_EXPIRED || outcome == SyncOutcome.UNAUTHENTICATED) {
+                    openWorkScreen(context)
+                }
+                return
+            }
+
             val authPrefs = context.getSharedPreferences("TrackerWidgetAuth", Context.MODE_PRIVATE)
             val apiUrl = authPrefs.getString("api_url", null)?.trimEnd('/')
             val token = authPrefs.getString("auth_token", null)
 
             if (apiUrl.isNullOrEmpty() || token.isNullOrEmpty()) {
-                openAppFallback(context)
+                openWorkScreen(context)
                 return
             }
 
@@ -157,7 +328,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
 
                 if (action != "start" && (targetSessionId.isNullOrEmpty() || expectedVersion == null)) {
                     val tz = URLEncoder.encode(timeZoneId, "UTF-8")
-                    val (getCode, getBody) = httpRequest("$endpoint?date=$today&timeZone=$tz", "GET", token)
+                    val (getCode, getBody) = httpRequest("$endpoint?date=$today&timeZone=$tz&_t=${System.currentTimeMillis()}", "GET", token)
                     if (getCode in 200..299) {
                         val getJson = JSONObject(getBody).optJSONObject("data")
                         val activeObj = getJson?.optJSONObject("activeSession") ?: getJson?.optJSONObject("sessionForDate")
@@ -179,7 +350,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     }
                     "pause", "resume", "finish" -> {
                         if (targetSessionId.isNullOrEmpty() || expectedVersion == null) {
-                            openAppFallback(context)
+                            refreshWorkSnapshot(context)
                             return
                         }
                         val payload = JSONObject().apply {
@@ -197,81 +368,38 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         httpRequest(endpoint, "PATCH", token, payload)
                     }
                     else -> {
-                        openAppFallback(context)
+                        openWorkScreen(context)
                         return
                     }
                 }
 
-                if (mutationResult.first !in 200..299) {
-                    // e.g., session already active on another date or auth expired -> open app so user sees link/login
-                    openAppFallback(context)
-                    return
-                }
-
-                val tz = URLEncoder.encode(timeZoneId, "UTF-8")
-                val (refreshCode, refreshBody) = httpRequest("$endpoint?date=$today&timeZone=$tz&_t=${System.currentTimeMillis()}", "GET", token)
-                if (refreshCode in 200..299) {
-                    val data = JSONObject(refreshBody).optJSONObject("data")
-                    if (data != null) {
-                        val prefs = context.getSharedPreferences("TrackerWidgetStorage", Context.MODE_PRIVATE)
-                        val existingStr = prefs.getString("tracker_widget_snapshot", null)
-                        val snapshot = if (!existingStr.isNullOrEmpty()) {
-                            runCatching { JSONObject(existingStr) }.getOrElse { JSONObject() }
-                        } else {
-                            JSONObject()
-                        }
-
-                        val activeSession = data.optJSONObject("activeSession")
-                        val sessionForDate = data.optJSONObject("sessionForDate")
-                        val primary = activeSession ?: sessionForDate
-
-                        val sessionsForDate = data.optJSONArray("sessionsForDate")
-                        var totalDaySec = 0L
-                        if (sessionsForDate != null) {
-                            for (i in 0 until sessionsForDate.length()) {
-                                val s = sessionsForDate.optJSONObject(i) ?: continue
-                                totalDaySec += s.optLong("elapsedSeconds", s.optLong("durationSeconds", 0L))
-                            }
-                        } else if (sessionForDate != null) {
-                            totalDaySec = sessionForDate.optLong("elapsedSeconds", sessionForDate.optLong("durationSeconds", 0L))
-                        }
-
-                        val primaryStatus = primary?.optString("status", "IDLE") ?: "IDLE"
-                        val primaryElapsed = primary?.optLong("elapsedSeconds", primary.optLong("durationSeconds", 0L)) ?: 0L
-
-                        val sid = primary?.optString("id", "") ?: ""
-                        val workJson = JSONObject().apply {
-                            put("sessionId", if (sid.isNotEmpty()) sid else JSONObject.NULL)
-                            put("sessionVersion", primary?.optLong("version", -1L)?.takeIf { it > 0L } ?: JSONObject.NULL)
-                            put("isActive", primaryStatus == "ACTIVE")
-                            put("status", primaryStatus)
-                            put("mode", primary?.optString("mode", "") ?: "")
-                            put("elapsedSeconds", primaryElapsed)
-                            put("dailyTotalHours", totalDaySec / 3600.0)
-                            put("weeklyOfficeHours", data.optDouble("weeklyOfficeHours", 0.0))
-                            put("weeklyTotalHours", data.optDouble("weeklyTotalHours", 0.0))
-                            put("weeklyGoal", data.optDouble("weeklyGoal", 40.0))
-                            put("activityName", "Work Tracker")
-                        }
-
-                        snapshot.put("version", 1)
-                        snapshot.put("date", today)
-                        snapshot.put("generatedAtEpochMs", System.currentTimeMillis())
-                        snapshot.put("work", workJson)
-                        if (!snapshot.has("today")) {
-                            snapshot.put("today", JSONObject().apply {
-                                put("completedCount", 0)
-                                put("totalCount", 0)
-                                put("progressPercent", 0)
-                            })
-                        }
-
-                        prefs.edit().putString("tracker_widget_snapshot", snapshot.toString()).commit()
+                when (mutationResult.first) {
+                    in 200..299 -> refreshWorkSnapshot(context)
+                    409 -> {
+                        // Version conflict (e.g. session was already updated/finished on web):
+                        // Reconcile widget cleanly with authoritative server state without leaving app.
+                        refreshWorkSnapshot(context)
+                    }
+                    401 -> {
+                        context.getSharedPreferences(PREF_STORAGE, Context.MODE_PRIVATE)
+                            .edit()
+                            .putString(KEY_SYNC_ERROR, "AUTH_EXPIRED")
+                            .commit()
                         notifyAllWidgets(context)
+                        openWorkScreen(context)
+                    }
+                    else -> {
+                        // e.g., another date has an active session -> sync snapshot and open Work screen
+                        refreshWorkSnapshot(context)
+                        openWorkScreen(context)
                     }
                 }
             } catch (_: Exception) {
-                openAppFallback(context)
+                context.getSharedPreferences(PREF_STORAGE, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_SYNC_ERROR, "NETWORK_ERROR")
+                    .commit()
+                notifyAllWidgets(context)
             }
         }
 
@@ -328,23 +456,23 @@ class WorkWidgetProvider : AppWidgetProvider() {
             val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220)
             val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
 
-            val isCompactH = minHeightDp < 135
-            val isVeryCompactH = minHeightDp < 105
-            val isCompactW = minWidthDp < 180
+            val isCompactH = minHeightDp < 140
+            val isVeryCompactH = minHeightDp < 110
+            val isCompactW = minWidthDp < 190
             val isTall = minHeightDp >= 200
 
-            // Dynamic responsive spacing & font sizing to fit any widget size cleanly
-            val outerPad = dpToPx(context, if (isCompactH) 8 else if (isTall) 14 else 11)
-            val cardPad = dpToPx(context, if (isCompactH) 5 else if (isTall) 10 else 8)
-            val btnHeight = dpToPx(context, if (isCompactH) 28 else 34)
+            // Dynamic responsive spacing & font sizing so controls ALWAYS stay visible inside the box
+            val outerPad = dpToPx(context, if (isVeryCompactH) 6 else if (isCompactH) 8 else if (isTall) 12 else 10)
+            val cardPad = dpToPx(context, if (isVeryCompactH) 4 else if (isCompactH) 6 else if (isTall) 10 else 7)
+            val btnHeight = dpToPx(context, if (isVeryCompactH) 28 else if (isCompactH) 31 else 34)
             views.setViewPadding(R.id.work_widget_container, outerPad, outerPad, outerPad, outerPad)
             views.setViewPadding(R.id.work_widget_timer_card, cardPad, cardPad, cardPad, cardPad)
 
             views.setTextViewTextSize(R.id.work_widget_title, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 11f else if (isTall) 14f else 13f)
             views.setTextViewText(R.id.work_widget_title, if (isCompactW) "Work" else "Work Hours")
             views.setTextViewTextSize(R.id.work_widget_status_badge, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 9f else 10f)
-            views.setTextViewTextSize(R.id.work_widget_chronometer, TypedValue.COMPLEX_UNIT_SP, if (isCompactH) 16f else if (isTall) 24f else 20f)
-            views.setTextViewTextSize(R.id.work_widget_hours_text, TypedValue.COMPLEX_UNIT_SP, if (isCompactH) 15f else if (isTall) 22f else 18f)
+            views.setTextViewTextSize(R.id.work_widget_chronometer, TypedValue.COMPLEX_UNIT_SP, if (isVeryCompactH) 15f else if (isCompactH) 17f else if (isTall) 24f else 20f)
+            views.setTextViewTextSize(R.id.work_widget_hours_text, TypedValue.COMPLEX_UNIT_SP, if (isVeryCompactH) 14f else if (isCompactH) 16f else if (isTall) 22f else 18f)
             views.setTextViewTextSize(R.id.work_widget_subtitle, TypedValue.COMPLEX_UNIT_SP, if (isTall) 12f else 10.5f)
             views.setTextViewTextSize(R.id.work_widget_action_button, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 10f else 11f)
             views.setTextViewTextSize(R.id.work_widget_finish_button, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 10f else 11f)
@@ -353,10 +481,16 @@ class WorkWidgetProvider : AppWidgetProvider() {
 
             views.setViewVisibility(R.id.work_widget_subtitle, if (minHeightDp < 155) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.work_widget_weekly_row, if (isVeryCompactH) View.GONE else View.VISIBLE)
-            views.setViewVisibility(R.id.work_widget_progress_bar, if (minHeightDp < 95) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.work_widget_progress_bar, if (minHeightDp < 120) View.GONE else View.VISIBLE)
+            // Control buttons must ALWAYS be visible across supported widget sizes
+            views.setViewVisibility(R.id.work_widget_actions_row, View.VISIBLE)
+            views.setViewVisibility(R.id.work_widget_action_button, View.VISIBLE)
 
-            val prefs = context.getSharedPreferences("TrackerWidgetStorage", Context.MODE_PRIVATE)
-            val snapshotJsonStr = prefs.getString("tracker_widget_snapshot", null)
+            val prefs = context.getSharedPreferences(PREF_STORAGE, Context.MODE_PRIVATE)
+            val snapshotJsonStr = prefs.getString(KEY_SNAPSHOT, null)
+            val lastSyncMs = prefs.getLong(KEY_LAST_SYNC_MS, 0L)
+            val syncError = prefs.getString(KEY_SYNC_ERROR, "") ?: ""
+
             var currentStatus = "IDLE"
             var activeSessionId: String? = null
             var activeSessionVersion: Long? = null
@@ -379,8 +513,9 @@ class WorkWidgetProvider : AppWidgetProvider() {
 
                         val mode = work.optString("mode", "").uppercase(Locale.US)
                         val elapsedSeconds = work.optLong("elapsedSeconds", 0L).coerceAtLeast(0L)
+                        val nowMs = System.currentTimeMillis()
                         val driftSeconds = if (status == "ACTIVE" && generatedAtEpochMs > 0L) {
-                            ((System.currentTimeMillis() - generatedAtEpochMs) / 1000L).coerceAtLeast(0L)
+                            ((nowMs - generatedAtEpochMs) / 1000L).coerceAtLeast(0L)
                         } else {
                             0L
                         }
@@ -391,7 +526,13 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         val liveWeeklyHours = if (status == "ACTIVE") baseWeeklyHours + (driftSeconds / 3600.0) else baseWeeklyHours
                         val weeklyGoal = work.optDouble("weeklyGoal", 0.0)
 
+                        val isSyncOld = lastSyncMs > 0L && status == "ACTIVE" && (nowMs - lastSyncMs) > STALE_THRESHOLD_MS
+                        val isStale = syncError == "NETWORK_ERROR" || syncError == "AUTH_EXPIRED" || isSyncOld
+
                         val badgeText = when {
+                            syncError == "AUTH_EXPIRED" -> "SIGN IN"
+                            isStale && status == "ACTIVE" -> if (isCompactW) "STALE" else "LIVE • STALE"
+                            isStale -> if (isCompactW) "STALE" else "$status • STALE"
                             status == "ACTIVE" && mode.isNotEmpty() -> if (isCompactW) "LIVE" else "LIVE • $mode"
                             status == "PAUSED" && mode.isNotEmpty() -> if (isCompactW) "PAUSED" else "PAUSED • $mode"
                             status == "COMPLETED" && mode.isNotEmpty() -> if (isCompactW) "DONE" else "DONE • $mode"
@@ -400,22 +541,30 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         views.setTextViewText(R.id.work_widget_status_badge, badgeText)
                         views.setTextColor(
                             R.id.work_widget_status_badge,
-                            when (status) {
-                                "ACTIVE" -> Color.parseColor("#10b981")
-                                "PAUSED" -> Color.parseColor("#f59e0b")
-                                "COMPLETED" -> Color.parseColor("#38bdf8")
+                            when {
+                                syncError == "AUTH_EXPIRED" || syncError == "NETWORK_ERROR" -> Color.parseColor("#f59e0b")
+                                status == "ACTIVE" -> Color.parseColor("#10b981")
+                                status == "PAUSED" -> Color.parseColor("#f59e0b")
+                                status == "COMPLETED" -> Color.parseColor("#38bdf8")
                                 else -> Color.parseColor("#9ba3af")
                             }
                         )
 
-                        if (status == "ACTIVE") {
+                        val staleNote = when {
+                            syncError == "AUTH_EXPIRED" -> "Session expired • Tap to sign in"
+                            isStale && lastSyncMs > 0L -> "Offline • Synced ${formatShortTime(lastSyncMs)}"
+                            isStale -> "Offline • Cached data"
+                            else -> null
+                        }
+
+                        if (status == "ACTIVE" && syncError != "AUTH_EXPIRED") {
                             val baseElapsedRealtime = SystemClock.elapsedRealtime() - (liveElapsedSeconds * 1000L)
                             views.setChronometer(R.id.work_widget_chronometer, baseElapsedRealtime, null, true)
                             views.setViewVisibility(R.id.work_widget_chronometer, View.VISIBLE)
                             views.setViewVisibility(R.id.work_widget_hours_text, View.GONE)
                             views.setTextViewText(
                                 R.id.work_widget_subtitle,
-                                String.format(Locale.US, "%.2fh logged today • Running", liveDailyHours)
+                                staleNote ?: String.format(Locale.US, "%.2fh logged today • Running", liveDailyHours)
                             )
                         } else {
                             views.setChronometer(R.id.work_widget_chronometer, SystemClock.elapsedRealtime(), null, false)
@@ -427,7 +576,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                             )
                             views.setTextViewText(
                                 R.id.work_widget_subtitle,
-                                when {
+                                staleNote ?: when {
                                     status == "PAUSED" -> "Paused • Tap Resume or Finish"
                                     status == "COMPLETED" -> "Day completed • Tap Start for another"
                                     isStaleDay -> "New day • Tap Start to track"
@@ -453,26 +602,39 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     renderEmptyWorkState(views, "Tap to open Work Tracker", "TRACKER", isCompactW)
                 }
             } else {
-                renderEmptyWorkState(views, "Open Tracker to sync work data", if (isCompactW) "SYNC" else "SYNC NEEDED", isCompactW)
+                renderEmptyWorkState(
+                    views,
+                    if (syncError == "UNAUTHENTICATED" || syncError == "AUTH_EXPIRED") "Sign in to sync work data" else "Open Tracker to sync work data",
+                    if (isCompactW) "SYNC" else "SYNC NEEDED",
+                    isCompactW
+                )
             }
 
-            // Tapping the card container opens the app Today view
-            val openAppIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker:///")).apply {
+            // Route header and timer-card taps directly to the Work Analytics screen (/work).
+            // Leave the outer container clickable-free so action and refresh buttons stay isolated.
+            val openWorkIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker:///work")).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val openPendingIntent = PendingIntent.getActivity(
                 context,
-                1,
-                openAppIntent,
+                (appWidgetId * 10) + 9,
+                openWorkIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.work_widget_container, openPendingIntent)
+            views.setOnClickPendingIntent(R.id.work_widget_header, openPendingIntent)
+            views.setOnClickPendingIntent(R.id.work_widget_timer_card, openPendingIntent)
 
-            // Action button executes directly in background via broadcast receiver (does not open app!)
+            // Refresh button fetches authoritative server state directly
+            views.setOnClickPendingIntent(
+                R.id.work_widget_refresh_button,
+                buildWorkActionPendingIntent(context, appWidgetId, 3, "refresh", null, null)
+            )
+
+            // Action button executes directly in background via broadcast receiver (does not open app)
             when (currentStatus) {
                 "ACTIVE" -> {
                     views.setTextViewText(R.id.work_widget_action_button, "PAUSE")
-                    views.setColorStateList(R.id.work_widget_action_button, "setBackgroundTintList", ColorStateList.valueOf(Color.parseColor("#f59e0b")))
+                    views.setInt(R.id.work_widget_action_button, "setBackgroundResource", R.drawable.tracker_widget_btn_amber)
                     views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#1a1002"))
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,
@@ -480,6 +642,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     )
 
                     views.setViewVisibility(R.id.work_widget_finish_button, View.VISIBLE)
+                    views.setInt(R.id.work_widget_finish_button, "setBackgroundResource", R.drawable.tracker_widget_btn_red)
                     views.setTextViewText(R.id.work_widget_finish_button, if (isCompactW) "STOP" else "FINISH")
                     views.setOnClickPendingIntent(
                         R.id.work_widget_finish_button,
@@ -488,7 +651,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 }
                 "PAUSED" -> {
                     views.setTextViewText(R.id.work_widget_action_button, "RESUME")
-                    views.setColorStateList(R.id.work_widget_action_button, "setBackgroundTintList", ColorStateList.valueOf(Color.parseColor("#10b981")))
+                    views.setInt(R.id.work_widget_action_button, "setBackgroundResource", R.drawable.tracker_widget_btn_green)
                     views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#07140f"))
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,
@@ -496,6 +659,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     )
 
                     views.setViewVisibility(R.id.work_widget_finish_button, View.VISIBLE)
+                    views.setInt(R.id.work_widget_finish_button, "setBackgroundResource", R.drawable.tracker_widget_btn_red)
                     views.setTextViewText(R.id.work_widget_finish_button, if (isCompactW) "STOP" else "FINISH")
                     views.setOnClickPendingIntent(
                         R.id.work_widget_finish_button,
@@ -504,7 +668,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 }
                 else -> {
                     views.setTextViewText(R.id.work_widget_action_button, if (isCompactW) "START" else "START WORK")
-                    views.setColorStateList(R.id.work_widget_action_button, "setBackgroundTintList", ColorStateList.valueOf(Color.parseColor("#10b981")))
+                    views.setInt(R.id.work_widget_action_button, "setBackgroundResource", R.drawable.tracker_widget_btn_green)
                     views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#07140f"))
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,

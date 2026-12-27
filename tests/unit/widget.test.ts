@@ -5,7 +5,7 @@ mock.module('react-native', () => ({
   NativeModules: { TrackerWidgetModule: null },
 }))
 
-import { sanitizeWidgetSnapshot, createEmptyWidgetSnapshot } from '@/domain/widget'
+import { sanitizeWidgetSnapshot, createEmptyWidgetSnapshot, createWidgetDeepLink } from '@/domain/widget'
 
 describe('Android Work & Today Widget Domain', () => {
   it('sanitizes and preserves rich work tracker widget fields', () => {
@@ -63,5 +63,10 @@ describe('Android Work & Today Widget Domain', () => {
     expect(snapshot.work?.mode).toBe('wfh')
     expect(snapshot.work?.elapsedSeconds).toBe(5400)
     expect(snapshot.work?.weeklyGoal).toBe(40)
+  })
+
+  it('builds canonical deep links including tracker:///work for the Work widget', () => {
+    expect(createWidgetDeepLink('today')).toBe('tracker:///')
+    expect(createWidgetDeepLink('work')).toBe('tracker:///work')
   })
 })

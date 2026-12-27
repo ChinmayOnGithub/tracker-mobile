@@ -1,4 +1,4 @@
-const { withAndroidManifest, withDangerousMod, withMainApplication, withStringsXml } = require('@expo/config-plugins')
+const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withMainApplication, withStringsXml } = require('@expo/config-plugins')
 const fs = require('fs')
 const path = require('path')
 
@@ -116,6 +116,20 @@ function withAndroidWidget(config) {
     return appConfig
   })
 
+  // 3b. Ensure androidx.work:work-runtime is included for widget background sync
+  config = withAppBuildGradle(config, (gradleConfig) => {
+    const dep = '    implementation("androidx.work:work-runtime:2.9.1")'
+    let contents = gradleConfig.modResults.contents
+    if (!contents.includes('androidx.work:work-runtime')) {
+      contents = contents.replace(
+        /dependencies\s*\{/,
+        `dependencies {\n${dep}`
+      )
+    }
+    gradleConfig.modResults.contents = contents
+    return gradleConfig
+  })
+
   // 4. Copy layout, xml, drawable, and Kotlin files during dangerous mod phase
   config = withDangerousMod(config, [
     'android',
@@ -144,7 +158,14 @@ function withAndroidWidget(config) {
       for (const file of ['tracker_today_widget_info.xml', 'tracker_work_widget_info.xml']) {
         fs.copyFileSync(path.join(widgetFilesDir, file), path.join(xmlDir, file))
       }
-      for (const file of ['tracker_widget_bg.xml', 'tracker_widget_card_bg.xml']) {
+      for (const file of [
+        'tracker_widget_bg.xml',
+        'tracker_widget_card_bg.xml',
+        'tracker_widget_btn_green.xml',
+        'tracker_widget_btn_amber.xml',
+        'tracker_widget_btn_red.xml',
+        'tracker_widget_refresh_bg.xml',
+      ]) {
         fs.copyFileSync(path.join(widgetFilesDir, file), path.join(drawableDir, file))
       }
 
@@ -165,6 +186,7 @@ function withAndroidWidget(config) {
       for (const file of [
         'TodayWidgetProvider.kt',
         'WorkWidgetProvider.kt',
+        'WorkWidgetSyncWorker.kt',
         'TrackerWidgetModule.kt',
         'TrackerWidgetPackage.kt',
       ]) {

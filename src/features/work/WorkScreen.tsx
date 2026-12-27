@@ -1,26 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { Screen } from '@/components/Screen'
 import { Card } from '@/components/Card'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { LoadingState } from '@/components/LoadingState'
-import { trackerApi, type WorkSession } from '@/api/client'
+import { trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
 import { appEvents } from '@/utils/events'
 import {
-  calculateSessionHours,
   formatHoursTwoDecimals,
   getDayOfMonth,
   getDayShortName,
   getWeekDates,
   isWeekend,
 } from '@/domain/work'
+import {
+  computeCurrentWeekSummary,
+  computePeriodMetrics,
+  getAuthoritativeSessionHours,
+} from './workSummary'
 import { colors, radius, spacing, typography } from '@/theme/tokens'
 import { todayYmd } from '@/utils/date'
 
@@ -44,6 +49,10 @@ export function WorkScreen() {
   const [baseDate, setBaseDate] = useState<string>(today)
   const [weekStartDay, setWeekStartDay] = useState<'monday' | 'sunday'>('monday')
   const [sessions, setSessions] = useState<WorkSession[]>([])
+  const [summary, setSummary] = useState<WorkSessionResponse | null>(null)
+  const [tickDeltaSec, setTickDeltaSec] = useState<number>(0)
+  const fetchedAtRef = useRef<number>(0)
+  const requestSeqRef = useRef<number>(0)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -82,26 +91,50 @@ export function WorkScreen() {
   }, [period, baseDate, weekStartDay])
 
   const loadData = useCallback(async (isPull = false) => {
+    const seq = ++requestSeqRef.current
     if (isPull) setRefreshing(true)
     else setLoading(true)
 
     try {
-      const res = await trackerApi.getWorkSession(undefined, startDate, endDate, true)
+      const res = await trackerApi.getWorkSession(today, startDate, endDate, true)
+      if (seq !== requestSeqRef.current) return
+
+      fetchedAtRef.current = performance.now()
+      setTickDeltaSec(0)
+      setSummary(res)
+
       if (res.weekStartDay && res.weekStartDay !== weekStartDay) {
         setWeekStartDay(res.weekStartDay)
       }
-      const list = res.rangeSessions || res.weekSessions || []
+      const list = res.rangeSessions ?? res.weekSessions ?? []
       setSessions(list)
     } catch {
       // Non-fatal
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (seq === requestSeqRef.current) {
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
-  }, [startDate, endDate])
+  }, [today, startDate, endDate, weekStartDay])
 
   useEffect(() => {
     void loadData()
+  }, [loadData])
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadData()
+    }, [loadData])
+  )
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void loadData()
+      }
+    })
+    return () => sub.remove()
   }, [loadData])
 
   useEffect(() => {
@@ -109,6 +142,18 @@ export function WorkScreen() {
       void loadData()
     })
   }, [loadData])
+
+  const activeTickDeltaSec = summary?.activeSession?.status === 'ACTIVE' ? tickDeltaSec : 0
+
+  useEffect(() => {
+    if (summary?.activeSession?.status !== 'ACTIVE') {
+      return
+    }
+    const timer = setInterval(() => {
+      setTickDeltaSec(Math.max(0, Math.floor((performance.now() - fetchedAtRef.current) / 1000)))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [summary?.activeSession?.status, summary?.activeSession?.id, summary?.activeSession?.version])
 
   // Navigation handlers
   const handlePrev = () => {
@@ -149,46 +194,24 @@ export function WorkScreen() {
     setBaseDate(today)
   }
 
-  // Summary Metrics calculations with 2 decimal precision
+  const currentWeek = useMemo(() => {
+    return computeCurrentWeekSummary(summary, activeTickDeltaSec)
+  }, [summary, activeTickDeltaSec])
+
+  // Summary Metrics calculations with authoritative server values + live active tick
   const metrics = useMemo(() => {
-    let officeSec = 0
-    let wfhSec = 0
-    let compOffSec = 0
-    const daysSet = new Set<string>()
-
-    for (const s of sessions) {
-      const hours = calculateSessionHours(s)
-      const sec = hours * 3600
-      daysSet.add(s.date)
-
-      if (isWeekend(s.date) && hours > 0) {
-        compOffSec += sec
-      }
-
-      if (s.mode === 'office') {
-        officeSec += sec
-      } else {
-        wfhSec += sec
-      }
-    }
-
-    const totalSec = officeSec + wfhSec
-    const totalHours = totalSec / 3600
-    const officeHours = officeSec / 3600
-    const wfhHours = wfhSec / 3600
-    const compOffHours = compOffSec / 3600
-    const daysWorked = daysSet.size
-    const avgDailyHours = daysWorked > 0 ? totalHours / daysWorked : 0
-
-    return {
-      totalHours,
-      officeHours,
-      wfhHours,
-      compOffHours,
-      daysWorked,
-      avgDailyHours,
-    }
-  }, [sessions])
+    return computePeriodMetrics({
+      period,
+      baseDate,
+      today,
+      startDate,
+      endDate,
+      weekStartDay,
+      sessions,
+      summary,
+      liveTickDeltaSec: activeTickDeltaSec,
+    })
+  }, [period, baseDate, today, startDate, endDate, weekStartDay, sessions, summary, activeTickDeltaSec])
 
   // Week View Chart Data (7 days: Mon-Sun)
   const weekChartData = useMemo(() => {
@@ -200,7 +223,10 @@ export function WorkScreen() {
       let mode: 'office' | 'wfh' | 'comp-off' = 'office'
 
       for (const s of daySessions) {
-        const h = calculateSessionHours(s)
+        let h = getAuthoritativeSessionHours(s)
+        if (summary?.activeSession?.id === s.id && summary.activeSession.status === 'ACTIVE') {
+          h += activeTickDeltaSec / 3600
+        }
         dayHours += h
         if (isWeekend(d) && h > 0) {
           mode = 'comp-off'
@@ -218,7 +244,7 @@ export function WorkScreen() {
         isWeekend: isWeekend(d),
       }
     })
-  }, [period, baseDate, weekStartDay, sessions])
+  }, [period, baseDate, weekStartDay, sessions, summary?.activeSession?.id, summary?.activeSession?.status, activeTickDeltaSec])
 
   // Month View Chart Data (grouped by week / weeks of month)
   const monthChartData = useMemo(() => {
@@ -236,7 +262,10 @@ export function WorkScreen() {
       const dStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
       const daySessions = sessions.filter((s) => s.date === dStr)
       for (const s of daySessions) {
-        const h = calculateSessionHours(s)
+        let h = getAuthoritativeSessionHours(s)
+        if (summary?.activeSession?.id === s.id && summary.activeSession.status === 'ACTIVE') {
+          h += activeTickDeltaSec / 3600
+        }
         currentBucket.hours += h
         if (s.mode === 'office') currentBucket.officeHours += h
         else currentBucket.wfhHours += h
@@ -257,7 +286,7 @@ export function WorkScreen() {
     }
 
     return buckets
-  }, [period, baseDate, weekStartDay, sessions])
+  }, [period, baseDate, sessions, summary?.activeSession?.id, summary?.activeSession?.status, activeTickDeltaSec])
 
   // Year View Chart Data (12 months: Jan-Dec)
   const yearChartData = useMemo(() => {
@@ -274,7 +303,10 @@ export function WorkScreen() {
       let wfh = 0
 
       for (const s of monthSessions) {
-        const h = calculateSessionHours(s)
+        let h = getAuthoritativeSessionHours(s)
+        if (summary?.activeSession?.id === s.id && summary.activeSession.status === 'ACTIVE') {
+          h += activeTickDeltaSec / 3600
+        }
         total += h
         if (s.mode === 'office') office += h
         else wfh += h
@@ -288,7 +320,7 @@ export function WorkScreen() {
         wfhHours: wfh,
       }
     })
-  }, [period, baseDate, weekStartDay, sessions])
+  }, [period, baseDate, sessions, summary?.activeSession?.id, summary?.activeSession?.status, activeTickDeltaSec])
 
   const maxChartHours = useMemo(() => {
     if (period === 'week') {
@@ -382,6 +414,42 @@ export function WorkScreen() {
         <LoadingState message="Loading work analytics..." />
       ) : (
         <>
+          {/* Authoritative Current Week Summary Banner */}
+          <Card style={styles.weekBannerCard}>
+            <View style={styles.weekBannerHeader}>
+              <View>
+                <Text style={styles.kpiLabel}>TOTAL HOURS THIS WEEK</Text>
+                <Text style={[styles.weekBannerValue, { color: colors.primary }]}>
+                  {formatHoursTwoDecimals(currentWeek.totalHours)}
+                </Text>
+              </View>
+              <View style={styles.weekBannerRight}>
+                <Text style={styles.weekBannerOfficeGoal}>
+                  Office {formatHoursTwoDecimals(currentWeek.officeHours)} / {formatHoursTwoDecimals(currentWeek.weeklyGoal)}
+                </Text>
+                <Text style={styles.kpiSub}>
+                  {currentWeek.wfhHours > 0
+                    ? `WFH: ${formatHoursTwoDecimals(currentWeek.wfhHours)} • `
+                    : ''}
+                  {currentWeek.goalMet
+                    ? 'Weekly target met'
+                    : `${formatHoursTwoDecimals(currentWeek.remainingOfficeHours)} remaining`}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.weekProgressTrack}>
+              <View
+                style={[
+                  styles.weekProgressFill,
+                  {
+                    width: `${currentWeek.progressPercent}%`,
+                    backgroundColor: currentWeek.goalMet ? colors.success : colors.primary,
+                  },
+                ]}
+              />
+            </View>
+          </Card>
+
           {/* KPI Summary Cards Grid */}
           <View style={styles.kpiGrid}>
             <Card style={styles.kpiCard}>
@@ -600,7 +668,11 @@ export function WorkScreen() {
             ) : (
               <View style={styles.sessionList}>
                 {sessions.map((s) => {
-                  const hours = calculateSessionHours(s)
+                  const hours =
+                    getAuthoritativeSessionHours(s) +
+                    (summary?.activeSession?.id === s.id && summary.activeSession.status === 'ACTIVE'
+                      ? activeTickDeltaSec / 3600
+                      : 0)
                   const isWknd = isWeekend(s.date)
                   const isComp = isWknd && hours > 0
 
@@ -750,6 +822,42 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '700',
     color: colors.primary,
+  },
+  weekBannerCard: {
+    padding: spacing.md,
+    gap: spacing.xs + 2,
+    backgroundColor: colors.surface,
+  },
+  weekBannerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    gap: spacing.sm,
+  },
+  weekBannerValue: {
+    fontSize: 24,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  weekBannerRight: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  weekBannerOfficeGoal: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+    fontVariant: ['tabular-nums'],
+  },
+  weekProgressTrack: {
+    height: 6,
+    borderRadius: radius.full,
+    backgroundColor: colors.surfaceRaised,
+    overflow: 'hidden',
+  },
+  weekProgressFill: {
+    height: '100%',
+    borderRadius: radius.full,
   },
   kpiGrid: {
     flexDirection: 'row',

@@ -17,7 +17,14 @@ class TrackerWidgetModule(private val reactContext: ReactApplicationContext) :
     fun updateWidgetSnapshot(json: String, promise: Promise) {
         try {
             val prefs = reactContext.getSharedPreferences("TrackerWidgetStorage", Context.MODE_PRIVATE)
-            prefs.edit().putString("tracker_widget_snapshot", json).apply()
+            val editor = prefs.edit().putString("tracker_widget_snapshot", json)
+            if (json.isNullOrEmpty()) {
+                editor.remove("last_successful_sync_ms").remove("sync_error_state")
+            } else {
+                editor.putLong("last_successful_sync_ms", System.currentTimeMillis())
+                    .putString("sync_error_state", "")
+            }
+            editor.apply()
             TodayWidgetProvider.notifyAllWidgets(reactContext)
             WorkWidgetProvider.notifyAllWidgets(reactContext)
             promise.resolve(true)
@@ -60,6 +67,17 @@ class TrackerWidgetModule(private val reactContext: ReactApplicationContext) :
                 editor.putString("auth_token", token)
             }
             editor.apply()
+            if (token.isNullOrEmpty() || apiUrl.isNullOrEmpty()) {
+                WorkWidgetSyncWorker.cancelPeriodicSync(reactContext)
+                reactContext.getSharedPreferences("TrackerWidgetStorage", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("sync_error_state", "UNAUTHENTICATED")
+                    .apply()
+                WorkWidgetProvider.notifyAllWidgets(reactContext)
+            } else {
+                WorkWidgetSyncWorker.schedulePeriodicSync(reactContext)
+                WorkWidgetSyncWorker.enqueueImmediateSync(reactContext)
+            }
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("WIDGET_AUTH_ERROR", e.message, e)

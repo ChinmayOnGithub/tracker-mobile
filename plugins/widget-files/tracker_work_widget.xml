@@ -5,14 +5,17 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="@drawable/tracker_widget_bg"
-    android:padding="12dp">
+    android:padding="10dp">
 
-    <!-- Header Row -->
+    <!-- Header Row (Tapping header opens /work; refresh button syncs from server) -->
     <LinearLayout
+        android:id="@+id/work_widget_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:gravity="center_vertical"
+        android:clickable="true"
+        android:focusable="true">
 
         <TextView
             android:id="@+id/work_widget_title"
@@ -31,26 +34,47 @@
             android:id="@+id/work_widget_status_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
             android:text="READY"
             android:textColor="#9ba3af"
             android:textSize="10sp"
             android:textStyle="bold"
             android:letterSpacing="0.06"
             android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/work_widget_refresh_button"
+            android:layout_width="wrap_content"
+            android:layout_height="22dp"
+            android:minWidth="28dp"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:gravity="center"
+            android:background="@drawable/tracker_widget_refresh_bg"
+            android:contentDescription="Sync work session status"
+            android:text="↻"
+            android:textColor="#d1d5db"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:clickable="true"
+            android:focusable="true" />
     </LinearLayout>
 
-    <!-- Flexible Timer / Summary Card scales dynamically with widget height -->
+    <!-- Flexible Timer / Summary Card scales dynamically without pushing bottom buttons out -->
     <LinearLayout
         android:id="@+id/work_widget_timer_card"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="6dp"
+        android:minHeight="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginBottom="5dp"
         android:gravity="center_vertical"
         android:orientation="vertical"
         android:background="@drawable/tracker_widget_card_bg"
-        android:padding="8dp">
+        android:padding="7dp"
+        android:clickable="true"
+        android:focusable="true">
 
         <Chronometer
             android:id="@+id/work_widget_chronometer"
@@ -97,7 +121,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="WEEKLY TOTAL"
+            android:text="THIS WEEK"
             android:textColor="#6b7280"
             android:textSize="9sp"
             android:textStyle="bold"
@@ -126,22 +150,22 @@
         android:progressTint="#10b981"
         android:progressBackgroundTint="#222730" />
 
-    <!-- Direct Control Buttons (Start / Pause / Resume / Finish without opening app) -->
+    <!-- Direct Control Buttons (Always visible: Start / Pause / Resume / Finish without opening app) -->
     <LinearLayout
         android:id="@+id/work_widget_actions_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:orientation="horizontal"
-        android:gravity="center_vertical">
+        android:gravity="center_vertical"
+        android:visibility="visible">
 
         <TextView
             android:id="@+id/work_widget_action_button"
             android:layout_width="0dp"
             android:layout_height="34dp"
             android:layout_weight="1"
-            android:background="@drawable/tracker_widget_card_bg"
-            android:backgroundTint="#10b981"
+            android:background="@drawable/tracker_widget_btn_green"
             android:contentDescription="Start, pause, or resume work timer"
             android:gravity="center"
             android:text="START WORK"
@@ -150,7 +174,8 @@
             android:textStyle="bold"
             android:maxLines="1"
             android:clickable="true"
-            android:focusable="true" />
+            android:focusable="true"
+            android:visibility="visible" />
 
         <TextView
             android:id="@+id/work_widget_finish_button"
@@ -158,8 +183,7 @@
             android:layout_height="34dp"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
-            android:background="@drawable/tracker_widget_card_bg"
-            android:backgroundTint="#ef4444"
+            android:background="@drawable/tracker_widget_btn_red"
             android:contentDescription="Finish active work session"
             android:gravity="center"
             android:text="FINISH"

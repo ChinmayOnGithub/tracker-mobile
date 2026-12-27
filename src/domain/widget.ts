@@ -82,7 +82,7 @@ export function createWidgetDeepLink(
       // Today is the root index route in the Expo Router tab group.
       return `${scheme}/`
     case 'work':
-      return `${scheme}work`
+      return `${scheme}/work`
     case 'calendar':
       return `${scheme}calendar`
     case 'search':

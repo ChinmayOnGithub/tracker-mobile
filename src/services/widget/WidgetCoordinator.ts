@@ -71,7 +71,7 @@ export class WidgetCoordinator {
         templateRepo.getActiveTemplates(),
         logRepo.getByDate(dateStr),
         calendarRepo.getByDate(dateStr),
-        trackerApi.getWorkSession(dateStr).catch(() => null),
+        trackerApi.getWorkSession(dateStr, undefined, undefined, true).catch(() => null),
       ])
 
       let workSession: WidgetWorkData | null = null
