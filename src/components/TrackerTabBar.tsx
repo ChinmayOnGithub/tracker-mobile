@@ -1,7 +1,6 @@
-import type { ComponentProps } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import type { Tabs } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import {
   HIDDEN_TAB_ROUTES,
@@ -12,7 +11,7 @@ import {
 import { useTheme } from '@/theme/ThemeContext'
 import { layout } from '@/theme/tokens'
 
-type ExpoBottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0]
+type ExpoBottomTabBarProps = BottomTabBarProps
 
 export interface TrackerTabBarProps extends ExpoBottomTabBarProps {
   moreOpen: boolean
