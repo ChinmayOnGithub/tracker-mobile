@@ -43,6 +43,7 @@ export default function TabsLayout() {
           tabBar={(props) => (
             <TrackerTabBar
               {...props}
+              navigation={(props as typeof props & { navigation: import('@/components/TrackerTabBar').TrackerTabBarProps['navigation'] }).navigation}
               moreOpen={moreOpen}
               onOpenMore={() => setMoreOpen(true)}
             />
