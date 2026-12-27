@@ -355,6 +355,37 @@ export function SettingsScreen() {
           })}
         </View>
 
+        {/* Clock Format */}
+        <Text style={[styles.subLabel, { color: colors.textMuted }]}>CLOCK FORMAT</Text>
+        <View style={styles.row}>
+          {(['12h', '24h'] as const).map((format) => {
+            const active = settings.appearance.timeFormat === format
+            return (
+              <TouchableOpacity
+                key={format}
+                onPress={() => void patch({ appearance: { timeFormat: format } })}
+                style={[
+                  styles.chip,
+                  { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={format === '12h' ? '12-hour clock' : '24-hour clock'}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: colors.textMuted },
+                    active && { color: colors.white, fontWeight: '700' },
+                  ]}
+                >
+                  {format === '12h' ? '12-hour (AM/PM)' : '24-hour'}
+                </Text>
+              </TouchableOpacity>
+            )
+          })}
+        </View>
+
         {/* Animations */}
         <View style={styles.rowBetween}>
           <View style={styles.copyWrap}>
