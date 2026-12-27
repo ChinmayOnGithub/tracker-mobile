@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useSQLiteContext } from 'expo-sqlite'
 import { Card } from '@/components/Card'
 import { Button } from '@/components/Button'
 import { TrackerIcon } from '@/components/TrackerIcon'
@@ -53,10 +54,21 @@ function getStoredSessionSeconds(s: WorkSession): number {
 
 export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const { colors } = useTheme()
+  const [timeFormat, setTimeFormat] = useState<'12h' | '24h'>('24h')
   const styles = useMemo(() => createStyles(colors), [colors])
   const router = useRouter()
   const { widgetAction, widgetRequest } = useLocalSearchParams<{ widgetAction?: string; widgetRequest?: string }>()
   const today = todayYmd()
+  useEffect(() => {
+    let mounted = true
+    trackerApi.getSettings().then(({ settings }) => {
+      if (mounted) setTimeFormat(settings.appearance.timeFormat === '12h' ? '12h' : '24h')
+    }).catch(() => {})
+    return () => { mounted = false }
+  }, [])
+  useEffect(() => {
+    if (date < today) setLoggingType('manual')
+  }, [date, today])
   const processedWidgetActionRef = useRef<string | null>(null)
   const startRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
   const manualRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
@@ -952,7 +964,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
           </Text>
 
           {/* Mode Switch: Timer vs Manual */}
-          {!editingSessionId && <View style={styles.segmentedControl}>
+          {!editingSessionId && date === today && <View style={styles.segmentedControl}>
             <Pressable
               onPress={() => setLoggingType('timer')}
               style={[
@@ -1060,7 +1072,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               <Button disabled={actionLoading} label={actionLoading ? 'Saving...' : 'Save Changes'} onPress={handleSaveSessionEdit} size="sm" variant="primary" style={styles.fullBtn} />
               <Button disabled={actionLoading} label="Cancel" onPress={() => setEditingSessionId(null)} size="sm" variant="outline" style={styles.fullBtn} />
             </View>
-          ) : loggingType === 'timer' ? (
+          ) : loggingType === 'timer' && date === today ? (
             <View style={styles.timerInputs}>
               <View style={styles.inputRow}>
                 <Text style={styles.label}>Start Time (optional):</Text>
@@ -1075,7 +1087,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               </View>
               <Button
                 disabled={actionLoading}
-                label={actionLoading ? 'Starting...' : `Start ${workMode.toUpperCase()} Timer`}
+                label={actionLoading ? 'Starting...' : sessionsForDate.length > 0 ? `Start New ${workMode.toUpperCase()} Session` : `Start ${workMode.toUpperCase()} Timer`}
                 onPress={handleStartTimer}
                 size="sm"
                 variant="primary"
