@@ -375,26 +375,36 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   const handleSaveSessionEdit = async () => {
     const target = sessionsForDate.find((item) => item.id === editingSessionId)
-    const hours = Number(manualHours)
     if (!target) return
-    if (!Number.isFinite(hours) || hours < 0 || hours > 24) {
-      setError('Enter a valid duration between 0 and 24 hours')
-      return
-    }
-    setActionLoading(true)
+
     setError(null)
+    if (target.loggingMode === 'timer') {
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(inTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(outTime)) {
+        setError('Enter both in and out times in HH:mm format')
+        return
+      }
+      if (outTime <= inTime) {
+        setError('Out time must be later than in time on the same day')
+        return
+      }
+    } else {
+      const hours = Number(manualHours)
+      if (!Number.isFinite(hours) || hours <= 0 || hours > 24) {
+        setError('Enter a valid duration between 0 and 24 hours')
+        return
+      }
+    }
+
+    setActionLoading(true)
     try {
       if (target.loggingMode === 'timer') {
-        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(inTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(outTime)) {
-          setError('Enter both in and out times in HH:mm format')
-          return
-        }
         await trackerApi.updateWorkSession(target.id, {
           mode: workMode,
           inTime,
           outTime,
         }, target.version)
       } else {
+        const hours = Number(manualHours)
         await trackerApi.updateWorkSession(target.id, {
           mode: workMode,
           durationMinutes: Math.round(hours * 60),

@@ -17,6 +17,7 @@ import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
+import { WorkSessionEditModal } from './components/WorkSessionEditModal'
 import {
   formatHoursTwoDecimals,
   getDayOfMonth,
@@ -73,6 +74,7 @@ export function WorkScreen() {
   const deviceTimezone = useMemo(() => getDeviceTimezone(), [])
 
   const [period, setPeriod] = useState<PeriodType>('week')
+  const [editingSession, setEditingSession] = useState<WorkSession | null>(null)
   const [baseDate, setBaseDate] = useState<string>(today)
   const [weekStartDay, setWeekStartDay] = useState<'monday' | 'sunday'>('monday')
   const [sessions, setSessions] = useState<WorkSession[]>([])
@@ -812,7 +814,13 @@ export function WorkScreen() {
                   const isAnomalousDay = rangeAnomalies.anomalousDateSet.has(s.date)
 
                   return (
-                    <View key={s.id} style={styles.sessionRow}>
+                    <Pressable
+                      key={s.id}
+                      onPress={() => setEditingSession(s)}
+                      style={styles.sessionRow}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${s.mode} session on ${s.date}`}
+                    >
                       <View style={styles.sessionDateCol}>
                         <Text style={styles.sessionDateText}>{s.date}</Text>
                         <Text style={styles.sessionDayText}>
@@ -867,10 +875,10 @@ export function WorkScreen() {
                           {formatHoursTwoDecimals(hours)}
                         </Text>
                         <Text style={styles.sessionStatusText}>
-                          {s.status}
+                          {s.status} · Edit
                         </Text>
                       </View>
-                    </View>
+                    </Pressable>
                   )
                 })}
               </View>
@@ -878,6 +886,12 @@ export function WorkScreen() {
           </Card>
         </>
       )}
+      <WorkSessionEditModal
+        visible={!!editingSession}
+        session={editingSession}
+        onClose={() => setEditingSession(null)}
+        onSaved={() => void loadData({ force: true })}
+      />
     </Screen>
   )
 }
