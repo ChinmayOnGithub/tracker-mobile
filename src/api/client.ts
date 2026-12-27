@@ -570,9 +570,9 @@ export const trackerApi = {
     )
   },
 
-  async getCalendarDay(date: string) {
+  async getCalendarDay(date: string, timezone = deviceTimeZone()) {
     return performFetch<{ day: CalendarDayDTO }>(
-      `/api/mobile/v1/calendar/day?date=${encodeURIComponent(date)}`
+      `/api/mobile/v1/calendar/day?date=${encodeURIComponent(date)}&timezone=${encodeURIComponent(timezone)}`
     )
   },
 
