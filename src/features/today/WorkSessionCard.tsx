@@ -88,9 +88,6 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     }).catch(() => {})
     return () => { mounted = false }
   }, [])
-  useEffect(() => {
-    if (date < today) setLoggingType('manual')
-  }, [date, today])
   const processedWidgetActionRef = useRef<string | null>(null)
   const startRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
   const manualRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
@@ -115,6 +112,10 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [manualHours, setManualHours] = useState<string>('8.00')
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [showSessionDetails, setShowSessionDetails] = useState(false)
+
+  useEffect(() => {
+    if (date < today) setLoggingType('manual')
+  }, [date, today])
 
   const applyResponse = useCallback(
     (res: WorkSessionResponse, targetDate: string) => {
