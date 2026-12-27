@@ -400,10 +400,19 @@ export const trackerApi = {
     })
   },
 
-  async logManualWorkSession(date: string, mode: 'office' | 'wfh', durationMinutes: number, id: string) {
+  async logManualWorkSession(
+    date: string,
+    mode: 'office' | 'wfh',
+    durationMinutes: number | undefined,
+    id: string,
+    timeRange?: { inTime: string; outTime: string }
+  ) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
-      body: JSON.stringify(buildManualWorkSessionPayload({ id, date, mode, durationMinutes })),
+      body: JSON.stringify(buildManualWorkSessionPayload({
+        id, date, mode, durationMinutes,
+        ...(timeRange ? { ...timeRange, timeZone: deviceTimeZone() } : {}),
+      })),
       retries: 0,
     })
   },
