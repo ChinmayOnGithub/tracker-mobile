@@ -909,7 +909,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             <Text style={styles.completedDetails}>
               {sessionsForDate.length > 1
                 ? `${sessionsForDate.length} sessions recorded for ${date}`
-                : `Recorded for ${date} • ${session?.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked'}`}
+                : `Recorded for ${date}${session?.inTime || session?.startedAt ? ' • ' + from24hClock(session.inTime || (session.startedAt ? new Date(session.startedAt).toTimeString().slice(0, 5) : ''), timeFormat) + ' – ' + from24hClock(session.outTime || (session.endedAt ? new Date(session.endedAt).toTimeString().slice(0, 5) : ''), timeFormat) : ''}`}
             </Text>
 
             {sessionsForDate.length > 1 ? (
@@ -967,7 +967,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                   onPress={() => confirmClearSession()}
                   size="sm"
                   style={styles.clearPresenceBtn}
-                  variant="outline"
+                  variant="destructive"
                 />
               </View>
             )}
@@ -1268,7 +1268,11 @@ function createStyles(colors: ThemeColors) {
   },
   completedActionRow: {
     marginTop: spacing.xs,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    width: '100%',
   },
   clearPresenceBtn: {
     paddingHorizontal: spacing.md,
