@@ -282,7 +282,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const res = await trackerApi.startWorkSession(
         date,
         workMode,
-        normalizedStartTime,
+        normalizedStartTime ?? undefined,
         requestId
       )
       startRequestIdRef.current = null
