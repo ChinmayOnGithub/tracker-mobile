@@ -15,7 +15,7 @@ import { useTheme } from '@/theme/ThemeContext'
 
 type ConnectionStatus = 'online' | 'offline' | 'reconnecting' | 'restored'
 
-const PROBE_INTERVAL_MS = 30_000
+const PROBE_INTERVAL_MS = 15_000
 const PROBE_TIMEOUT_MS = 6_000
 const RESTORED_MESSAGE_MS = 2_500
 
@@ -141,14 +141,14 @@ export function NetworkStatusProvider({ children }: PropsWithChildren) {
 
             <View style={styles.message}>
               <Text style={[styles.title, { color: colors.text }]}>
-                {isRestored ? "You're back online" : isReconnecting ? 'Reconnecting…' : "You're offline"}
+                {isRestored ? 'Connection restored' : isReconnecting ? 'Reconnecting…' : 'Connection lost'}
               </Text>
               <Text style={[styles.description, { color: colors.textMuted }]}>
                 {isRestored
                   ? 'Tracker can reach the server again.'
                   : isReconnecting
                     ? 'Checking your connection.'
-                    : 'Some live features and sync may be unavailable.'}
+                    : "Tracker can't reach its server. Check your internet connection."}
               </Text>
             </View>
 
