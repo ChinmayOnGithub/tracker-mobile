@@ -66,6 +66,18 @@ function getDeviceTimezone(): string {
   }
 }
 
+
+function formatSessionTimeRange(session: WorkSession): string | null {
+  const format = (value: string) =>
+    new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  if (session.startedAt && session.endedAt) {
+    return `${format(session.startedAt)} – ${format(session.endedAt)}`
+  }
+  if (session.inTime && session.outTime) return `${session.inTime} – ${session.outTime}`
+  if (session.startedAt) return `Started ${format(session.startedAt)}`
+  return null
+}
+
 export function WorkScreen() {
   const router = useRouter()
   const { user } = useAuth()
@@ -935,6 +947,9 @@ export function WorkScreen() {
                         <Text style={styles.sessionMethodText}>
                           {s.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked'}
                         </Text>
+                        {formatSessionTimeRange(s) ? (
+                          <Text style={styles.sessionMethodText}>{formatSessionTimeRange(s)}</Text>
+                        ) : null}
                       </View>
 
                       <View style={styles.sessionHoursCol}>

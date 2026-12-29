@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native'
@@ -38,11 +39,20 @@ import { appEvents } from '@/utils/events'
 import { SettingsGroup } from './components/SettingsGroup'
 import { SettingsRow } from './components/SettingsRow'
 import { SettingsSyncQueue, type SettingsSaveState } from './state/SettingsSyncQueue'
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  getNotificationPreferences,
+  requestNotificationPermission,
+  saveNotificationPreferences,
+  sendTestNotification,
+  type NotificationPreferences,
+} from '@/services/workNotifications'
 
 type SubpageKey =
   | 'appearance'
   | 'work'
   | 'calendar'
+  | 'notifications'
   | 'sync'
   | 'storage'
   | 'security'
@@ -54,7 +64,7 @@ function useSettingsSync(settingsRepo: SettingsRepository) {
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const queueRef = useRef<SettingsSyncQueue | null>(null)
-  if (!queueRef.current) {
+  if (queueRef.current == null) {
     queueRef.current = new SettingsSyncQueue(
       SETTINGS_DEFAULTS,
       async (delta) => {
@@ -126,6 +136,10 @@ export function SettingsScreen() {
   const [leaveModalVisible, setLeaveModalVisible] = useState(false)
   const [resettingOnboarding, setResettingOnboarding] = useState(false)
   const [defaultCalendarView, setDefaultCalendarView] = useState<'month' | 'week' | 'day'>('month')
+  const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES)
+  const [notificationTimeDraft, setNotificationTimeDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.dailyReminderTime)
+  const [longSessionHoursDraft, setLongSessionHoursDraft] = useState(String(DEFAULT_NOTIFICATION_PREFERENCES.longSessionReminderHours))
+  const [sendingTestNotification, setSendingTestNotification] = useState(false)
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -146,8 +160,44 @@ export function SettingsScreen() {
           if (v === 'month' || v === 'week' || v === 'day') setDefaultCalendarView(v)
         })
         .catch(() => {})
-    }, [refreshPendingCount, refreshEntitlements, refresh])
+      void getNotificationPreferences()
+        .then((preferences) => {
+          setNotificationPreferences(preferences)
+          setNotificationTimeDraft(preferences.dailyReminderTime)
+          setLongSessionHoursDraft(String(preferences.longSessionReminderHours))
+        })
+        .catch(() => {})  }, [refreshPendingCount, refreshEntitlements, refresh])
   )
+
+  const updateNotificationPreferences = async (patch: Partial<NotificationPreferences>) => {
+    const next = { ...notificationPreferences, ...patch }
+    const enablingNotification = Object.entries(patch).some(([key, value]) =>
+      ['workStarted', 'workFinished', 'longSessionReminder', 'dailyWorkReminder'].includes(key) && value === true
+    )
+    if (enablingNotification) {
+      const granted = await requestNotificationPermission(next.sound)
+      if (!granted) {
+        Alert.alert('Notification permission needed', 'Allow notifications for Tracker in Android Settings to receive these alerts.')
+      }
+    }
+    setNotificationPreferences(next)
+    try {
+      const saved = await saveNotificationPreferences(patch)
+      setNotificationPreferences(saved)
+    } catch {
+      Alert.alert('Notification settings', 'Could not save this preference on the device.')
+    }
+  }
+
+  const handleTestNotification = async () => {
+    setSendingTestNotification(true)
+    try {
+      const sent = await sendTestNotification()
+      Alert.alert(sent ? 'Test notification sent' : 'Notifications are blocked', sent ? 'Check your notification shade.' : 'Allow Tracker notifications in Android Settings, then try again.')
+    } finally {
+      setSendingTestNotification(false)
+    }
+  }
 
   const handleDrainOutbox = async () => {
     setDraining(true)
@@ -281,6 +331,12 @@ export function SettingsScreen() {
           title="Calendar"
           subtitle={`${defaultCalendarView.toUpperCase()} view · Google Calendar`}
           onPress={() => setActiveSubpage('calendar')}
+        />
+        <SettingsRow
+          icon="bell"
+          title="Notifications"
+          subtitle="Choose alerts, reminder time and sound"
+          onPress={() => setActiveSubpage('notifications')}
           showDivider={false}
         />
       </SettingsGroup>
@@ -364,6 +420,8 @@ export function SettingsScreen() {
                     ? 'Work'
                     : activeSubpage === 'calendar'
                       ? 'Calendar'
+                      : activeSubpage === 'notifications'
+                      ? 'Notifications'
                       : activeSubpage === 'sync'
                         ? 'Sync'
                         : activeSubpage === 'storage'
@@ -587,6 +645,112 @@ export function SettingsScreen() {
                 </>
               ) : null}
 
+              {activeSubpage === 'notifications' ? (
+                <>
+                  <Text style={[styles.bodyText, { color: colors.textMuted }]}>
+                    Control each Tracker alert on this device. These preferences are stored locally and do not change your work-session data.
+                  </Text>
+                  {([
+                    ['workStarted', 'Work session started', 'Alert after a live timer starts successfully.'],
+                    ['workFinished', 'Work session finished', 'Alert after a work session is saved.'],
+                    ['longSessionReminder', 'Long session reminder', 'Remind me if a live session reaches 10 hours.'],
+                    ['dailyWorkReminder', 'Daily work review', 'Remind me to review today’s completed hours.'],
+                  ] as const).map(([key, title, description]) => (
+                    <View key={key} style={styles.notificationPreferenceRow}>
+                      <View style={styles.notificationPreferenceCopy}>
+                        <Text style={[styles.switchLabel, { color: colors.text }]}>{title}</Text>
+                        <Text style={[styles.bodyText, { color: colors.textMuted }]}>{description}</Text>
+                      </View>
+                      <Switch
+                        value={notificationPreferences[key]}
+                        onValueChange={(enabled) => void updateNotificationPreferences({ [key]: enabled })}
+                        trackColor={{ false: colors.border, true: colors.primary }}
+                      />
+                    </View>
+                  ))}
+                  <View style={styles.notificationTimeSection}>
+                    <Text style={[styles.subLabel, { color: colors.textMuted }]}>LONG SESSION REMINDER AFTER</Text>
+                    <View style={styles.notificationTimeRow}>
+                      <TextInput
+                        accessibilityLabel="Long session reminder threshold in hours"
+                        value={longSessionHoursDraft}
+                        onChangeText={setLongSessionHoursDraft}
+                        placeholder="10"
+                        keyboardType="number-pad"
+                        maxLength={2}
+                        editable={notificationPreferences.longSessionReminder}
+                        placeholderTextColor={colors.textMuted}
+                        style={[styles.notificationTimeInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceRaised, opacity: notificationPreferences.longSessionReminder ? 1 : 0.5 }]}
+                      />
+                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>hours</Text>
+                      <Button
+                        label="Save"
+                        size="sm"
+                        variant="outline"
+                        disabled={!notificationPreferences.longSessionReminder || !/^([1-9]|1[0-9]|2[0-4])$/.test(longSessionHoursDraft)}
+                        onPress={() => void updateNotificationPreferences({ longSessionReminderHours: Number(longSessionHoursDraft) })}
+                      />
+                    </View>
+                    <Text style={[styles.bodyText, { color: colors.textMuted }]}>Choose 1 to 24 hours. Applies when a session starts or resumes.</Text>
+                  </View>
+
+                  <View style={styles.notificationTimeSection}>
+                    <Text style={[styles.subLabel, { color: colors.textMuted }]}>DAILY REMINDER TIME (24-HOUR)</Text>
+                    <View style={styles.notificationTimeRow}>
+                      <TextInput
+                        accessibilityLabel="Daily reminder time in 24-hour format"
+                        value={notificationTimeDraft}
+                        onChangeText={setNotificationTimeDraft}
+                        placeholder="20:30"
+                        keyboardType="numbers-and-punctuation"
+                        maxLength={5}
+                        editable={notificationPreferences.dailyWorkReminder}
+                        placeholderTextColor={colors.textMuted}
+                        style={[styles.notificationTimeInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceRaised, opacity: notificationPreferences.dailyWorkReminder ? 1 : 0.5 }]}
+                      />
+                      <Button
+                        label="Save time"
+                        size="sm"
+                        variant="outline"
+                        disabled={!notificationPreferences.dailyWorkReminder || !/^([01]\d|2[0-3]):[0-5]\d$/.test(notificationTimeDraft)}
+                        onPress={() => void updateNotificationPreferences({ dailyReminderTime: notificationTimeDraft })}
+                      />
+                    </View>
+                    <Text style={[styles.bodyText, { color: colors.textMuted }]}>Enter any valid time from 00:00 to 23:59. The reminder repeats daily.</Text>
+                  </View>
+                  <View style={styles.notificationTimeSection}>
+                    <Text style={[styles.subLabel, { color: colors.textMuted }]}>NOTIFICATION SOUND</Text>
+                    <View style={styles.row}>
+                      {(['default', 'silent'] as const).map((sound) => {
+                        const selected = notificationPreferences.sound === sound
+                        return (
+                          <TouchableOpacity
+                            key={sound}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            onPress={() => void updateNotificationPreferences({ sound })}
+                            style={[styles.chip, { backgroundColor: selected ? colors.primary : colors.surfaceRaised, borderColor: selected ? colors.primary : colors.border }]}
+                          >
+                            <Text style={[styles.chipText, { color: selected ? colors.white : colors.textMuted }]}>
+                              {sound === 'default' ? 'System default' : 'Silent'}
+                            </Text>
+                          </TouchableOpacity>
+                        )
+                      })}
+                    </View>
+                    <Text style={[styles.bodyText, { color: colors.textMuted }]}>
+                      Android uses the selected Tracker notification channel. You can also change its sound in Android notification settings.
+                    </Text>
+                  </View>
+                  <Button
+                    label={sendingTestNotification ? 'Sending test...' : 'Send test notification'}
+                    variant="outline"
+                    disabled={sendingTestNotification}
+                    onPress={() => void handleTestNotification()}
+                  />
+                </>
+              ) : null}
+
               {activeSubpage === 'sync' ? (
                 <>
                   <Text style={[styles.bodyText, { color: colors.textMuted }]}>
@@ -763,6 +927,33 @@ const styles = StyleSheet.create({
   switchLabel: {
     fontSize: typography.md.fontSize,
     fontWeight: '600',
+  },
+  notificationPreferenceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  notificationPreferenceCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  notificationTimeSection: {
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
+  },
+  notificationTimeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  notificationTimeInput: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    fontSize: typography.md.fontSize,
   },
   goalValue: {
     fontSize: typography.lg.fontSize,
