@@ -33,16 +33,16 @@ export function StatusBadge({ status, style }: StatusBadgeProps) {
       case 'canceled':
         return {
           label: 'Canceled',
-          bg: colors.dangerSubtle,
-          text: colors.danger,
-          border: colors.danger,
+          bg: colors.errorContainer,
+          text: colors.onErrorContainer,
+          border: colors.error,
         }
       default:
         return {
           label: 'Open',
-          bg: colors.surfaceRaised,
-          text: colors.textMuted,
-          border: colors.border,
+          bg: colors.surfaceContainerHigh,
+          text: colors.onSurfaceVariant,
+          border: colors.outline,
         }
     }
   }, [normalized, colors])

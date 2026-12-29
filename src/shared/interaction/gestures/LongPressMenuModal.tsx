@@ -43,20 +43,20 @@ export function LongPressMenuModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.overlay} onPress={onClose}>
+      <Pressable style={[styles.overlay, { backgroundColor: colors.scrim }]} onPress={onClose}>
         <Pressable
           style={[
             styles.sheet,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outlineVariant },
           ]}
           onPress={(e) => e.stopPropagation?.()}
         >
-          <View style={[styles.header, { borderBottomColor: colors.border }]}>
-            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+          <View style={[styles.header, { borderBottomColor: colors.outlineVariant }]}>
+            <Text style={[styles.title, { color: colors.onSurface }]} numberOfLines={1}>
               {title}
             </Text>
             {subtitle ? (
-              <Text style={[styles.subtitle, { color: colors.textMuted }]} numberOfLines={1}>
+              <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
                 {subtitle}
               </Text>
             ) : null}
@@ -78,7 +78,7 @@ export function LongPressMenuModal({
                 <TrackerIcon
                   name={item.icon}
                   size="sm"
-                  color={item.destructive ? colors.danger : colors.textMuted}
+                  color={item.destructive ? colors.error : colors.onSurfaceVariant}
                 />
                 <Text style={[styles.rowLabel, { color }]}>{item.label}</Text>
               </TouchableOpacity>
@@ -93,7 +93,6 @@ export function LongPressMenuModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.58)',
     justifyContent: 'flex-end',
   },
   sheet: {

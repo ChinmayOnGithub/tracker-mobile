@@ -25,6 +25,8 @@ import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { CalendarRepository, type LocalCalendarEvent } from '@/db/repository'
 import { normalizeColor, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
+import { createProgressTiming } from '@/shared/interaction/animationPresets'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
 import { detectWorkAnomalies, formatWeekRangeLabel } from '@/features/work/workSummary'
 import { useTheme } from '@/theme/ThemeContext'
 import { useDateContext } from '@/context/DateContext'
@@ -58,6 +60,7 @@ function formatRangeDate(dateStr: string): string {
 export function CalendarScreen() {
   const router = useRouter()
   const { colors } = useTheme()
+  const { isReduceMotion } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
   const db = useSQLiteContext()
   const calendarRepo = useMemo(() => new CalendarRepository(db), [db])
@@ -350,13 +353,9 @@ export function CalendarScreen() {
   // Animate progress bar fill smoothly
   useEffect(() => {
     if (workStats) {
-      Animated.timing(animatedProgress, {
-        toValue: workStats.progressPercent,
-        duration: 450,
-        useNativeDriver: false,
-      }).start()
+      createProgressTiming(animatedProgress, workStats.progressPercent, isReduceMotion, 450).start()
     }
-  }, [workStats, animatedProgress])
+  }, [workStats, animatedProgress, isReduceMotion])
 
   // React to cross-tab calendar & work session changes immediately
   useEffect(() => {

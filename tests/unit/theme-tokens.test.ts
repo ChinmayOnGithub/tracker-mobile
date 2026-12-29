@@ -106,4 +106,58 @@ describe('Design Tokens', () => {
     expect(light.surface).not.toBe(dark.surface)
     expect(light.primary).not.toBe(dark.primary)
   })
+
+  it('provides full Material 3 color roles with WCAG AA foreground contrast', () => {
+    for (const mode of ['dark', 'light'] as const) {
+      for (const accent of ['coral', 'indigo', 'emerald', 'sky', 'purple', 'amber', 'rose'] as const) {
+        const theme = createThemeColors(mode, accent)
+        expect(theme.primary).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.onPrimary).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.primaryContainer).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.onPrimaryContainer).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.secondary).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.secondaryContainer).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.onSecondaryContainer).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.tertiary).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.surfaceContainerLowest).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.surfaceContainerLow).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.surfaceContainer).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.surfaceContainerHigh).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.surfaceContainerHighest).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.onSurface).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.onSurfaceVariant).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.outline).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.outlineVariant).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.errorContainer).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.onErrorContainer).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(theme.scrim).toContain('rgba(')
+
+        expect(contrastRatio(theme.onPrimary, theme.primary)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.onPrimaryContainer, theme.primaryContainer)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.onSecondaryContainer, theme.secondaryContainer)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.onErrorContainer, theme.errorContainer)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(theme.onSurface, theme.surfaceContainer)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('supports Android Material You dynamic color tokens and safe fallback', () => {
+    const dynamicDark = createThemeColors('dark', 'dynamic', {
+      primary: '#a8c7fa',
+      onPrimary: '#062e6f',
+      primaryContainer: '#0842a0',
+      onPrimaryContainer: '#d3e3fd',
+      surface: '#131314',
+      background: '#111112',
+    })
+    expect(dynamicDark.primary).toBe('#a8c7fa')
+    expect(dynamicDark.onPrimary).toBe('#062e6f')
+    expect(dynamicDark.primaryContainer).toBe('#0842a0')
+    expect(dynamicDark.surface).toBe('#131314')
+    expect(contrastRatio(dynamicDark.onPrimary, dynamicDark.primary)).toBeGreaterThanOrEqual(4.5)
+
+    // Falls back gracefully when native tokens are unavailable
+    const fallbackDynamic = createThemeColors('light', 'dynamic', null)
+    expect(fallbackDynamic.primary).toBe('#ff7557')
+  })
 })

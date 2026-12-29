@@ -31,3 +31,17 @@ export function createSheetTiming(
     useNativeDriver: true,
   })
 }
+
+export function createProgressTiming(
+  value: Animated.Value,
+  toValue: number,
+  reduceMotion: boolean,
+  duration: number = MOTION_DURATIONS.slow
+): Animated.CompositeAnimation {
+  return Animated.timing(value, {
+    toValue,
+    duration: getEffectiveDuration(duration, reduceMotion),
+    easing: MOTION_EASINGS.emphasized,
+    useNativeDriver: false,
+  })
+}

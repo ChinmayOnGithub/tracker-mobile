@@ -945,8 +945,8 @@ export function ActivitiesScreen() {
         animationType="slide"
         onRequestClose={() => setStarterPickerVisible(false)}
       >
-        <View style={[styles.starterOverlay, { backgroundColor: 'rgba(0,0,0,0.55)' }]}>
-          <View style={[styles.starterPanel, { backgroundColor: themeColors.surface }]}>
+        <View style={[styles.starterOverlay, { backgroundColor: themeColors.scrim }]}>
+          <View style={[styles.starterPanel, { backgroundColor: themeColors.surfaceContainerLow }]}>
             <View style={styles.starterHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.starterTitle, { color: themeColors.text }]}>
@@ -1266,15 +1266,15 @@ function createStyles(colors: ThemeColors) {
     },
     menuOverlay: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.58)',
+      backgroundColor: colors.scrim,
       justifyContent: 'flex-end',
     },
     menuSheet: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceContainerLow,
       borderTopLeftRadius: radius.lg,
       borderTopRightRadius: radius.lg,
       borderTopWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineVariant,
       padding: spacing.md,
       paddingBottom: spacing.xl,
       gap: 4,

@@ -35,7 +35,7 @@ export function SettingsRow({
         styles.row,
         showDivider && {
           borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: colors.border,
+          borderBottomColor: colors.outlineVariant,
         },
       ]}
     >
@@ -44,7 +44,7 @@ export function SettingsRow({
       </View>
       <View style={styles.copy}>
         <View style={styles.titleRow}>
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+          <Text style={[styles.title, { color: colors.onSurface }]} numberOfLines={1}>
             {title}
           </Text>
           {badge ? (
@@ -54,12 +54,12 @@ export function SettingsRow({
           ) : null}
         </View>
         {subtitle ? (
-          <Text style={[styles.subtitle, { color: colors.textMuted }]} numberOfLines={1}>
+          <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
       </View>
-      <TrackerIcon name="chevron-right" size="sm" color={colors.textSubtle} />
+      <TrackerIcon name="chevron-right" size="sm" color={colors.onSurfaceVariant} />
     </TouchableOpacity>
   )
 }

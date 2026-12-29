@@ -38,21 +38,21 @@ export function ErrorView({
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     card: {
-      backgroundColor: colors.surface,
-      borderColor: colors.danger,
+      backgroundColor: colors.errorContainer,
+      borderColor: colors.error,
       borderWidth: 1,
       borderRadius: radius.md,
       padding: spacing.md,
       gap: spacing.xs,
     },
     title: {
-      color: colors.danger,
+      color: colors.onErrorContainer,
       fontSize: typography.sm.fontSize,
       lineHeight: typography.sm.lineHeight,
       fontWeight: '700',
     },
     message: {
-      color: colors.textMuted,
+      color: colors.onErrorContainer,
       fontSize: typography.xs.fontSize,
       lineHeight: typography.xs.lineHeight,
     },

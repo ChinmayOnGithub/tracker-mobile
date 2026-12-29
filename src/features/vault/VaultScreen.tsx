@@ -315,8 +315,8 @@ export function VaultScreen() {
         animationType="fade"
         onRequestClose={() => setFolderModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <Card style={[styles.modalCard, { backgroundColor: colors.surface }]}>
+        <View style={[styles.modalBackdrop, { backgroundColor: colors.scrim }]}>
+          <Card style={[styles.modalCard, { backgroundColor: colors.surfaceContainerLow }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>New Folder</Text>
             <Text style={[styles.modalSubtitle, { color: colors.textMuted }]}>
               Enter a name for the encrypted folder.
@@ -424,7 +424,6 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
     padding: spacing.lg,
   },

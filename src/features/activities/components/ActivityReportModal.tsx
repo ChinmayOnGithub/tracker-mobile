@@ -666,17 +666,17 @@ function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     overlay: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.62)',
+      backgroundColor: colors.scrim,
       justifyContent: 'flex-end',
     },
     sheet: {
       height: '92%',
-      backgroundColor: colors.background,
+      backgroundColor: colors.surfaceContainerLow,
       borderTopLeftRadius: radius.lg,
       borderTopRightRadius: radius.lg,
       overflow: 'hidden',
       borderTopWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineVariant,
     },
     header: {
       flexDirection: 'row',

@@ -13,11 +13,11 @@ export function SettingsGroup({ title, children }: SettingsGroupProps) {
 
   return (
     <View style={styles.container}>
-      <Text style={[styles.title, { color: colors.textMuted }]}>{title}</Text>
+      <Text style={[styles.title, { color: colors.onSurfaceVariant }]}>{title}</Text>
       <View
         style={[
           styles.groupCard,
-          { backgroundColor: colors.surface, borderColor: colors.border },
+          { backgroundColor: colors.surfaceContainer, borderColor: colors.outlineVariant },
         ]}
       >
         {children}

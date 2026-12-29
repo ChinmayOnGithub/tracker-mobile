@@ -1,13 +1,33 @@
+import {
+  buildMaterial3Roles,
+  type AndroidDynamicColorTokens,
+  type Material3ColorRoles,
+} from './m3Colors'
+
 export type ThemeMode = 'system' | 'dark' | 'light'
-export type AccentKey = 'coral' | 'indigo' | 'emerald' | 'sky' | 'purple' | 'amber' | 'rose'
+export type AccentKey =
+  | 'coral'
+  | 'indigo'
+  | 'emerald'
+  | 'sky'
+  | 'purple'
+  | 'amber'
+  | 'rose'
+  | 'dynamic'
 
 export interface AccentOption {
-  key: AccentKey
+  key: Exclude<AccentKey, 'dynamic'>
   label: string
   color: string
   subtle: string
   hover: string
 }
+
+export const DYNAMIC_ACCENT_OPTION = {
+  key: 'dynamic' as const,
+  label: 'Wallpaper',
+  description: 'Android Material You dynamic colors',
+} as const
 
 export const ACCENT_OPTIONS: readonly AccentOption[] = [
   {
@@ -61,7 +81,7 @@ export const ACCENT_OPTIONS: readonly AccentOption[] = [
   },
 ] as const
 
-export const darkPalette = {
+const darkBasePalette = {
   background: '#090b0e',
   surface: '#14171d',
   surfaceRaised: '#1a1f27',
@@ -103,7 +123,13 @@ export const darkPalette = {
   roseSubtle: 'rgba(236, 72, 153, 0.15)',
 }
 
-export const lightPalette = {
+export const darkPalette = {
+  ...darkBasePalette,
+  ...buildMaterial3Roles(darkBasePalette.primary, true, darkBasePalette),
+  primary: darkBasePalette.primary,
+}
+
+const lightBasePalette = {
   background: '#f8fafc',
   surface: '#ffffff',
   surfaceRaised: '#f1f5f9',
@@ -145,16 +171,47 @@ export const lightPalette = {
   roseSubtle: 'rgba(219, 39, 119, 0.15)',
 }
 
-export type ThemeColors = typeof darkPalette
+export const lightPalette = {
+  ...lightBasePalette,
+  ...buildMaterial3Roles(lightBasePalette.primary, false, lightBasePalette),
+  primary: lightBasePalette.primary,
+}
+
+export type ThemeColors = typeof darkBasePalette & Material3ColorRoles
 
 export function createThemeColors(
   mode: 'dark' | 'light',
-  accentKey: AccentKey = 'coral'
+  accentKey: AccentKey = 'coral',
+  dynamicTokens?: AndroidDynamicColorTokens | null
 ): ThemeColors {
-  const base = mode === 'light' ? lightPalette : darkPalette
-  const accent = ACCENT_OPTIONS.find((a) => a.key === accentKey) || ACCENT_OPTIONS[0]
+  const isDark = mode !== 'light'
+  const base = isDark ? darkBasePalette : lightBasePalette
+
+  if (accentKey === 'dynamic' && dynamicTokens?.primary) {
+    const m3 = buildMaterial3Roles(dynamicTokens.primary, isDark, base, dynamicTokens)
+    return {
+      ...base,
+      ...m3,
+      background: dynamicTokens.background ?? base.background,
+      surface: dynamicTokens.surface ?? base.surface,
+      surfaceRaised: m3.surfaceContainerHigh,
+      border: m3.outline,
+      borderMuted: m3.outlineVariant,
+      text: m3.onSurface,
+      textMuted: m3.onSurfaceVariant,
+      primary: m3.primary,
+      primaryHover: m3.primary,
+      primarySubtle: m3.primaryContainer,
+    }
+  }
+
+  const resolvedAccent = accentKey === 'dynamic' ? 'coral' : accentKey
+  const accent = ACCENT_OPTIONS.find((a) => a.key === resolvedAccent) || ACCENT_OPTIONS[0]
+  const m3 = buildMaterial3Roles(accent.color, isDark, base)
+
   return {
     ...base,
+    ...m3,
     primary: accent.color,
     primaryHover: accent.hover,
     primarySubtle: accent.subtle,

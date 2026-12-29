@@ -69,8 +69,8 @@ export function TrackerTabBar({
           paddingBottom: metrics.paddingBottom,
           paddingLeft: Math.max(safeInsets.left, 4),
           paddingRight: Math.max(safeInsets.right, 4),
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
+          backgroundColor: colors.surfaceContainerLow,
+          borderTopColor: colors.outlineVariant,
         },
       ]}
     >
@@ -95,7 +95,7 @@ export function TrackerTabBar({
                   styles.searchOrb,
                   {
                     backgroundColor: colors.primary,
-                    borderColor: colors.surface,
+                    borderColor: colors.surfaceContainerLow,
                     shadowColor: colors.primary,
                   },
                 ]}
@@ -109,7 +109,7 @@ export function TrackerTabBar({
                   ]}
                   pointerEvents="none"
                 />
-                <TrackerIcon name="search" size={TAB_ICON_SIZE - 1} color={colors.white} strokeWidth={2.3} />
+                <TrackerIcon name="search" size={TAB_ICON_SIZE - 1} color={colors.onPrimary} strokeWidth={2.3} />
               </View>
               <Text
                 numberOfLines={1}
@@ -118,7 +118,7 @@ export function TrackerTabBar({
                 style={[
                   styles.label,
                   styles.searchLabel,
-                  { color: isSearchActive ? colors.primary : colors.textMuted },
+                  { color: isSearchActive ? colors.primary : colors.onSurfaceVariant },
                 ]}
               >
                 {tab.label}
@@ -129,7 +129,8 @@ export function TrackerTabBar({
 
         const isFocused =
           tab.kind === 'more' ? isMoreHighlighted : activeRouteName === tab.key
-        const tintColor = isFocused ? colors.primary : colors.textMuted
+        const tintColor = isFocused ? colors.onSecondaryContainer : colors.onSurfaceVariant
+        const labelColor = isFocused ? colors.onSurface : colors.onSurfaceVariant
 
         return (
           <Pressable
@@ -146,12 +147,19 @@ export function TrackerTabBar({
             }}
             style={({ pressed }) => [styles.tabSlot, pressed && styles.pressed]}
           >
-            <TrackerIcon name={tab.icon} size={TAB_ICON_SIZE} color={tintColor} />
+            <View
+              style={[
+                styles.iconIndicator,
+                isFocused && { backgroundColor: colors.secondaryContainer },
+              ]}
+            >
+              <TrackerIcon name={tab.icon} size={TAB_ICON_SIZE} color={tintColor} />
+            </View>
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.82}
-              style={[styles.label, { color: tintColor }]}
+              style={[styles.label, { color: labelColor }]}
             >
               {tab.label}
             </Text>
@@ -175,8 +183,15 @@ const styles = StyleSheet.create({
     minHeight: layout.minTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
     paddingHorizontal: 2,
+  },
+  iconIndicator: {
+    paddingHorizontal: 11,
+    paddingVertical: 3,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchSlot: {
     overflow: 'visible',

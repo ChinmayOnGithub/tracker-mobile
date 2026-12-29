@@ -124,8 +124,9 @@ export function NetworkStatusProvider({ children }: PropsWithChildren) {
             style={[
               styles.banner,
               {
-                backgroundColor: colors.surfaceRaised,
-                borderColor: isRestored ? colors.success : colors.border,
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: isRestored ? colors.success : colors.outline,
+                shadowColor: colors.shadow,
               },
             ]}
           >
@@ -195,7 +196,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    shadowColor: '#000000',
     shadowOpacity: 0.18,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 5 },

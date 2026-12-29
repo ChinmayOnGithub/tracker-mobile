@@ -28,6 +28,7 @@ import { drainOutbox } from '@/sync'
 import { useTheme } from '@/theme/ThemeContext'
 import {
   ACCENT_OPTIONS,
+  DYNAMIC_ACCENT_OPTION,
   ThemeMode,
   layout,
   radius,
@@ -131,7 +132,7 @@ function useSettingsSync(settingsRepo: SettingsRepository) {
 export function SettingsScreen() {
   const { user, logout } = useAuth()
   const { isPro, refreshEntitlements } = useEntitlements()
-  const { mode, setMode, accent, setAccent, colors } = useTheme()
+  const { mode, setMode, accent, setAccent, colors, dynamicColorsAvailable } = useTheme()
   const { settings: interaction, updateInteraction } = useInteractionSettings()
   const db = useSQLiteContext()
   const outboxRepo = useMemo(() => new OutboxRepository(db), [db])
@@ -429,9 +430,9 @@ export function SettingsScreen() {
         animationType="fade"
         onRequestClose={() => setActiveSubpage(null)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+        <View style={[styles.modalOverlay, { backgroundColor: colors.scrim }]}>
+          <View style={[styles.modalSheet, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.outlineVariant }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.outlineVariant }]}>
               <Text style={[styles.modalTitle, { color: colors.text }]}>
                 {activeSubpage === 'appearance'
                   ? 'Appearance'
@@ -472,11 +473,11 @@ export function SettingsScreen() {
                           onPress={() => setMode(m)}
                           style={[
                             styles.chip,
-                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            { backgroundColor: colors.surfaceContainerHigh, borderColor: colors.outline },
                             active && { backgroundColor: colors.primary, borderColor: colors.primary },
                           ]}
                         >
-                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                          <Text style={[styles.chipText, { color: active ? colors.onPrimary : colors.onSurfaceVariant }]}>
                             {m === 'system' ? 'System' : m === 'dark' ? 'Dark' : 'Light'}
                           </Text>
                         </TouchableOpacity>
@@ -485,6 +486,55 @@ export function SettingsScreen() {
                   </View>
 
                   <Text style={[styles.subLabel, { color: colors.textMuted }]}>ACCENT COLOR</Text>
+                  {dynamicColorsAvailable ? (
+                    <TouchableOpacity
+                      onPress={() => setAccent(DYNAMIC_ACCENT_OPTION.key)}
+                      accessibilityRole="button"
+                      accessibilityLabel={DYNAMIC_ACCENT_OPTION.description}
+                      accessibilityState={{ selected: accent === DYNAMIC_ACCENT_OPTION.key }}
+                      style={[
+                        styles.chip,
+                        {
+                          marginBottom: spacing.sm,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: spacing.xs,
+                          backgroundColor:
+                            accent === DYNAMIC_ACCENT_OPTION.key
+                              ? colors.primaryContainer
+                              : colors.surfaceContainerHigh,
+                          borderColor:
+                            accent === DYNAMIC_ACCENT_OPTION.key
+                              ? colors.primary
+                              : colors.outline,
+                        },
+                      ]}
+                    >
+                      <TrackerIcon
+                        name="palette"
+                        size="xs"
+                        color={
+                          accent === DYNAMIC_ACCENT_OPTION.key
+                            ? colors.onPrimaryContainer
+                            : colors.onSurfaceVariant
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.chipText,
+                          {
+                            color:
+                              accent === DYNAMIC_ACCENT_OPTION.key
+                                ? colors.onPrimaryContainer
+                                : colors.onSurface,
+                          },
+                        ]}
+                      >
+                        {DYNAMIC_ACCENT_OPTION.label} (Material You)
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                   <View style={styles.accentGrid}>
                     {ACCENT_OPTIONS.map((opt) => {
                       const isSelected = accent === opt.key
@@ -503,10 +553,10 @@ export function SettingsScreen() {
                             style={[
                               styles.accentDot,
                               { backgroundColor: opt.color },
-                              isSelected && { borderWidth: 2.5, borderColor: colors.text },
+                              isSelected && { borderWidth: 2.5, borderColor: colors.onSurface },
                             ]}
                           >
-                            {isSelected ? <TrackerIcon name="check" size="xs" color={colors.white} /> : null}
+                            {isSelected ? <TrackerIcon name="check" size="xs" color={colors.onPrimary} /> : null}
                           </View>
                         </TouchableOpacity>
                       )
@@ -523,11 +573,11 @@ export function SettingsScreen() {
                           onPress={() => void patch({ appearance: { fontSize: size } })}
                           style={[
                             styles.chip,
-                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            { backgroundColor: colors.surfaceContainerHigh, borderColor: colors.outline },
                             active && { backgroundColor: colors.primary, borderColor: colors.primary },
                           ]}
                         >
-                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                          <Text style={[styles.chipText, { color: active ? colors.onPrimary : colors.onSurfaceVariant }]}>
                             {size.toUpperCase()}
                           </Text>
                         </TouchableOpacity>
@@ -1048,7 +1098,6 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
   },
   modalSheet: {

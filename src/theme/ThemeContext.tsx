@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { useColorScheme } from 'react-native'
+import * as ReactNative from 'react-native'
+import { NativeModules, Platform, useColorScheme } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
+import type { AndroidDynamicColorTokens } from './m3Colors'
 import {
   AccentKey,
   ACCENT_OPTIONS,
@@ -13,6 +15,10 @@ import {
 const THEME_MODE_KEY = 'tracker.theme.mode'
 const ACCENT_KEY = 'tracker.theme.accent'
 
+interface NativeDynamicColorModule {
+  getDynamicColors?: (isDark: boolean) => Promise<AndroidDynamicColorTokens | null>
+}
+
 export interface ThemeContextValue {
   mode: ThemeMode
   resolvedMode: 'dark' | 'light'
@@ -20,6 +26,7 @@ export interface ThemeContextValue {
   colors: ThemeColors
   isDark: boolean
   isLoaded: boolean
+  dynamicColorsAvailable: boolean
   setMode: (mode: ThemeMode) => void
   setAccent: (accent: AccentKey) => void
 }
@@ -31,6 +38,7 @@ const ThemeContext = createContext<ThemeContextValue>({
   colors: darkPalette,
   isDark: true,
   isLoaded: true,
+  dynamicColorsAvailable: false,
   setMode: () => {},
   setAccent: () => {},
 })
@@ -39,7 +47,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemColorScheme = useColorScheme?.() ?? 'dark'
   const [mode, setModeState] = useState<ThemeMode>('system')
   const [accent, setAccentState] = useState<AccentKey>('coral')
+  const [dynamicTokens, setDynamicTokens] = useState<AndroidDynamicColorTokens | null>(null)
   const [isLoaded, setIsLoaded] = useState(false)
+
+  const resolvedMode: 'dark' | 'light' =
+    mode === 'system' ? (systemColorScheme === 'light' ? 'light' : 'dark') : mode
+
+  const dynamicColorsAvailable =
+    Platform.OS === 'android' && Number(Platform.Version) >= 31
 
   useEffect(() => {
     let active = true
@@ -55,7 +70,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         if (
           active &&
           savedAccent &&
-          ACCENT_OPTIONS.some((opt) => opt.key === savedAccent)
+          (savedAccent === 'dynamic' || ACCENT_OPTIONS.some((opt) => opt.key === savedAccent))
         ) {
           setAccentState(savedAccent as AccentKey)
         }
@@ -71,6 +86,47 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  const refreshDynamicTokens = useCallback(
+    async (isDarkMode: boolean) => {
+      if (Platform.OS !== 'android' || Number(Platform.Version) < 31) {
+        setDynamicTokens(null)
+        return
+      }
+      const mod = NativeModules?.TrackerWidgetModule as NativeDynamicColorModule | undefined
+      if (!mod?.getDynamicColors) {
+        setDynamicTokens(null)
+        return
+      }
+      try {
+        const tokens = await mod.getDynamicColors(isDarkMode)
+        setDynamicTokens(tokens ?? null)
+      } catch {
+        setDynamicTokens(null)
+      }
+    },
+    []
+  )
+
+  useEffect(() => {
+    if (accent !== 'dynamic') return
+    let active = true
+    const loadDynamic = async () => {
+      if (!active) return
+      await refreshDynamicTokens(resolvedMode === 'dark')
+    }
+    void loadDynamic()
+
+    const sub = ReactNative.AppState?.addEventListener?.('change', (nextState) => {
+      if (nextState === 'active') {
+        void loadDynamic()
+      }
+    })
+    return () => {
+      active = false
+      sub?.remove?.()
+    }
+  }, [accent, resolvedMode, refreshDynamicTokens])
+
   const setMode = useCallback((newMode: ThemeMode) => {
     setModeState(newMode)
     SecureStore.setItemAsync(THEME_MODE_KEY, newMode).catch(() => {})
@@ -81,21 +137,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     SecureStore.setItemAsync(ACCENT_KEY, newAccent).catch(() => {})
   }, [])
 
-  const resolvedMode: 'dark' | 'light' =
-    mode === 'system' ? (systemColorScheme === 'light' ? 'light' : 'dark') : mode
-
   const value = useMemo<ThemeContextValue>(
     () => ({
       mode,
       resolvedMode,
       accent,
-      colors: createThemeColors(resolvedMode, accent),
+      colors: createThemeColors(resolvedMode, accent, dynamicTokens),
       isDark: resolvedMode === 'dark',
       isLoaded,
+      dynamicColorsAvailable,
       setMode,
       setAccent,
     }),
-    [mode, resolvedMode, accent, isLoaded, setMode, setAccent]
+    [mode, resolvedMode, accent, dynamicTokens, isLoaded, dynamicColorsAvailable, setMode, setAccent]
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

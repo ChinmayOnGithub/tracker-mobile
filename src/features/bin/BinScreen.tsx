@@ -832,15 +832,15 @@ function createStyles(colors: ThemeColors) {
     },
     modalBackdrop: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.55)',
+      backgroundColor: colors.scrim,
       justifyContent: 'flex-end',
     },
     sheet: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceContainerLow,
       borderTopLeftRadius: 24,
       borderTopRightRadius: 24,
       borderTopWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineVariant,
       paddingHorizontal: spacing.md,
       paddingTop: spacing.md,
       gap: spacing.sm,

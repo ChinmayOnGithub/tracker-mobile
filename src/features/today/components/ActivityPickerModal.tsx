@@ -239,15 +239,15 @@ const createStyles = (colors: any) =>
   StyleSheet.create({
     overlay: {
       flex: 1,
-      backgroundColor: 'rgba(0, 0, 0, 0.65)',
+      backgroundColor: colors.scrim,
       justifyContent: 'flex-end',
     },
     sheet: {
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceContainerLow,
       borderTopLeftRadius: radius.lg,
       borderTopRightRadius: radius.lg,
       borderTopWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineVariant,
       maxHeight: '82%',
       paddingTop: spacing.md,
       paddingHorizontal: spacing.md,

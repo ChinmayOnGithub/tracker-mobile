@@ -155,9 +155,9 @@ export function ActivityFormModal({
       visible={visible}
       onRequestClose={handleClose}
     >
-      <View style={styles.modalOverlay}>
-        <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-          <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+      <View style={[styles.modalOverlay, { backgroundColor: colors.scrim }]}>
+        <View style={[styles.modalContent, { backgroundColor: colors.surfaceContainerLow }]}>
+          <View style={[styles.modalHeader, { borderBottomColor: colors.outlineVariant }]}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>
               {isEditing ? 'Edit Activity Template' : 'New Activity Template'}
             </Text>
@@ -328,7 +328,6 @@ export function ActivityFormModal({
 const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'flex-end',
   },
   modalContent: {

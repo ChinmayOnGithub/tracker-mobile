@@ -15,6 +15,8 @@ import {
   type MoreDestination,
   type MoreModuleItem,
 } from '@/navigation/bottomNavConfig'
+import { createSheetTiming } from '@/shared/interaction/animationPresets'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
 import { useTheme } from '@/theme/ThemeContext'
 import { layout, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 
@@ -33,6 +35,7 @@ export function MoreModulesSheet({
 }: MoreModulesSheetProps) {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const { isReduceMotion } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
   const [rendered, setRendered] = useState(visible)
   const [comingSoonMessage, setComingSoonMessage] = useState<string | null>(null)
@@ -49,18 +52,9 @@ export function MoreModulesSheet({
       pendingDestinationRef.current = null
       setRendered(true)
       setComingSoonMessage(null)
-      Animated.spring(slideAnim, {
-        toValue: 1,
-        useNativeDriver: true,
-        damping: 22,
-        stiffness: 240,
-      }).start()
+      createSheetTiming(slideAnim, 1, isReduceMotion).start()
     } else if (rendered) {
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 180,
-        useNativeDriver: true,
-      }).start(({ finished }) => {
+      createSheetTiming(slideAnim, 0, isReduceMotion).start(({ finished }) => {
         if (finished) {
           setRendered(false)
           setComingSoonMessage(null)
@@ -72,7 +66,7 @@ export function MoreModulesSheet({
         }
       })
     }
-  }, [visible, rendered, slideAnim])
+  }, [visible, rendered, slideAnim, isReduceMotion])
 
   useEffect(() => {
     return () => {
@@ -139,18 +133,18 @@ export function MoreModulesSheet({
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.surface,
-              borderTopColor: colors.border,
+              backgroundColor: colors.surfaceContainerLow,
+              borderTopColor: colors.outlineVariant,
               paddingBottom: Math.max(insets.bottom, 12) + spacing.md,
               transform: [{ translateY: sheetTranslateY }],
             },
           ]}
         >
           <View style={styles.handleWrap}>
-            <View style={[styles.handle, { backgroundColor: colors.border }]} />
+            <View style={[styles.handle, { backgroundColor: colors.outlineVariant }]} />
           </View>
 
-          <View style={[styles.headerRow, { borderBottomColor: colors.border }]}>
+          <View style={[styles.headerRow, { borderBottomColor: colors.outlineVariant }]}>
             <View>
               <Text style={styles.title}>More Modules</Text>
               <Text style={styles.subtitle}>
@@ -200,15 +194,15 @@ export function MoreModulesSheet({
                     styles.moduleCard,
                     {
                       backgroundColor: isActive
-                        ? colors.primarySubtle
+                        ? colors.primaryContainer
                         : isDisabled
-                          ? colors.background
-                          : colors.surfaceRaised,
+                          ? colors.surfaceContainerLowest
+                          : colors.surfaceContainerHigh,
                       borderColor: isActive
                         ? colors.primary
                         : isDisabled
-                          ? colors.borderMuted
-                          : colors.border,
+                          ? colors.outlineVariant
+                          : colors.outline,
                       opacity: pressed && !isDisabled ? 0.85 : 1,
                     },
                   ]}
@@ -220,15 +214,21 @@ export function MoreModulesSheet({
                         backgroundColor: isActive
                           ? colors.primary
                           : isDisabled
-                            ? colors.surfaceRaised
-                            : colors.primarySubtle,
+                            ? colors.surfaceContainer
+                            : colors.primaryContainer,
                       },
                     ]}
                   >
                     <TrackerIcon
                       name={item.icon}
                       size="sm"
-                      color={isActive ? colors.white : isDisabled ? colors.textSubtle : colors.primary}
+                      color={
+                        isActive
+                          ? colors.onPrimary
+                          : isDisabled
+                            ? colors.onSurfaceVariant
+                            : colors.onPrimaryContainer
+                      }
                       disabled={isDisabled}
                     />
                   </View>
@@ -275,7 +275,7 @@ function createStyles(colors: ThemeColors) {
       left: 0,
       right: 0,
       bottom: 0,
-      backgroundColor: 'rgba(0, 0, 0, 0.52)',
+      backgroundColor: colors.scrim,
     },
     sheet: {
       borderTopLeftRadius: radius.lg + 8,

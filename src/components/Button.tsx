@@ -12,6 +12,7 @@ import {
 import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
 import {
   MOTION_DURATIONS,
+  MOTION_EASINGS,
   getEffectiveDuration,
   getEffectivePressScale,
 } from '@/shared/interaction/motion'
@@ -55,41 +56,50 @@ export function Button({
     Animated.timing(scaleAnim, {
       toValue,
       duration: getEffectiveDuration(MOTION_DURATIONS.fast, isReduceMotion),
+      easing: MOTION_EASINGS.standard,
       useNativeDriver: true,
     }).start()
   }
 
   const variantStyle =
     variant === 'secondary'
-      ? { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderWidth: 1 }
+      ? {
+          backgroundColor: colors.secondaryContainer,
+          borderColor: colors.outlineVariant,
+          borderWidth: 1,
+        }
       : variant === 'destructive'
-      ? { backgroundColor: colors.danger }
+      ? { backgroundColor: colors.error }
       : variant === 'ghost'
       ? { backgroundColor: 'transparent' }
       : variant === 'outline'
-      ? { backgroundColor: 'transparent', borderColor: colors.border, borderWidth: 1 }
+      ? { backgroundColor: 'transparent', borderColor: colors.outline, borderWidth: 1 }
       : { backgroundColor: colors.primary }
 
   const pressedStyle =
     variant === 'secondary'
-      ? { backgroundColor: colors.border }
+      ? { backgroundColor: colors.surfaceContainerHighest }
       : variant === 'destructive'
       ? { opacity: 0.85 }
       : variant === 'ghost'
-      ? { backgroundColor: colors.primarySubtle }
+      ? { backgroundColor: colors.primaryContainer }
       : variant === 'outline'
-      ? { backgroundColor: colors.surfaceRaised, borderColor: colors.textMuted }
+      ? { backgroundColor: colors.surfaceContainerHigh, borderColor: colors.onSurfaceVariant }
       : { backgroundColor: colors.primaryHover }
 
   const sizeStyle =
     size === 'sm' ? styles.size_sm : size === 'lg' ? styles.size_lg : styles.size_md
 
   const labelColor =
-    variant === 'primary' || variant === 'destructive'
-      ? colors.white
+    variant === 'primary'
+      ? colors.onPrimary
+      : variant === 'destructive'
+      ? colors.onError
+      : variant === 'secondary'
+      ? colors.onSecondaryContainer
       : variant === 'ghost'
       ? colors.primary
-      : colors.text
+      : colors.onSurface
 
   const labelSizeStyle =
     size === 'sm'
@@ -122,7 +132,13 @@ export function Button({
       >
         {loading ? (
           <ActivityIndicator
-            color={variant === 'ghost' ? colors.primary : colors.white}
+            color={
+              variant === 'ghost'
+                ? colors.primary
+                : variant === 'secondary'
+                  ? colors.onSecondaryContainer
+                  : colors.onPrimary
+            }
             size="small"
           />
         ) : (

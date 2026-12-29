@@ -396,11 +396,11 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: colors.scrim,
     justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.surfaceContainerLow,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     padding: spacing.lg,

@@ -38,13 +38,13 @@ export function Input({
 
   return (
     <View style={[styles.container, containerStyle]}>
-      {label ? <Text style={[styles.label, { color: colors.text }]}>{label}</Text> : null}
+      {label ? <Text style={[styles.label, { color: colors.onSurface }]}>{label}</Text> : null}
       <View
         style={[
           styles.inputRow,
           {
-            backgroundColor: colors.surface,
-            borderColor: error ? colors.danger : focused ? colors.primary : colors.border,
+            backgroundColor: colors.surfaceContainerHigh,
+            borderColor: error ? colors.error : focused ? colors.primary : colors.outline,
           },
         ]}
       >
@@ -58,9 +58,9 @@ export function Input({
             setFocused(true)
             onFocus?.(e)
           }}
-          placeholderTextColor={colors.textMuted}
+          placeholderTextColor={colors.onSurfaceVariant}
           secureTextEntry={secureTextEntry}
-          style={[styles.input, { color: colors.text }, inputStyle]}
+          style={[styles.input, { color: colors.onSurface }, inputStyle]}
           {...rest}
         />
         {rightAccessory ? (
@@ -68,11 +68,11 @@ export function Input({
         ) : null}
       </View>
       {error ? (
-        <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.danger }]}>
+        <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.error }]}>
           {error}
         </Text>
       ) : helperText ? (
-        <Text style={[styles.helperText, { color: colors.textMuted }]}>{helperText}</Text>
+        <Text style={[styles.helperText, { color: colors.onSurfaceVariant }]}>{helperText}</Text>
       ) : null}
     </View>
   )

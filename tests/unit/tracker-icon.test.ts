@@ -11,6 +11,7 @@ mock.module('react-native', () => ({
   StyleSheet: { create: (s: unknown) => s },
   useColorScheme: () => mockedScheme,
   NativeModules: { TrackerWidgetModule: null },
+  AppState: { addEventListener: () => ({ remove: () => {} }) },
 }))
 
 mock.module('expo-secure-store', () => ({

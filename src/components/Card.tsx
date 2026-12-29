@@ -39,8 +39,8 @@ export function Card({
         style={({ pressed }) => [
           styles.card,
           {
-            backgroundColor: pressed ? colors.surfaceRaised : colors.surface,
-            borderColor: colors.border,
+            backgroundColor: pressed ? colors.surfaceContainerHigh : colors.surfaceContainer,
+            borderColor: colors.outlineVariant,
           },
           styles.interactive,
           disabled && styles.disabled,
@@ -58,8 +58,8 @@ export function Card({
       style={[
         styles.card,
         {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
+          backgroundColor: colors.surfaceContainer,
+          borderColor: colors.outlineVariant,
         },
         style,
       ]}
