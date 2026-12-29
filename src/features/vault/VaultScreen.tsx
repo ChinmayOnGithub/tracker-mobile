@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Alert,
   Linking,
@@ -53,6 +53,7 @@ export function VaultScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const loadRequestRef = useRef(0)
 
   // New folder modal
   const [folderModalVisible, setFolderModalVisible] = useState(false)
@@ -62,12 +63,14 @@ export function VaultScreen() {
 
   const loadVault = useCallback(
     async (isPull = false) => {
+      const requestId = ++loadRequestRef.current
       if (isPull) setRefreshing(true)
       else setLoading(true)
       setError(null)
 
       try {
         const res = await trackerApi.getVaultItems(currentFolderId, { query: searchQuery, limit: 100 })
+        if (requestId !== loadRequestRef.current) return
         setItems(res.items)
         if (res.breadcrumbs && res.breadcrumbs.length > 0) {
           setBreadcrumbs(res.breadcrumbs)
@@ -82,10 +85,14 @@ export function VaultScreen() {
           }))
         )
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load Vault items.')
+        if (requestId === loadRequestRef.current) {
+          setError(err instanceof Error ? err.message : 'Unable to load Vault items.')
+        }
       } finally {
-        setLoading(false)
-        setRefreshing(false)
+        if (requestId === loadRequestRef.current) {
+          setLoading(false)
+          setRefreshing(false)
+        }
       }
     },
     [currentFolderId, db, searchQuery]
