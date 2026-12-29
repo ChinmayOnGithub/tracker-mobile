@@ -137,6 +137,7 @@ export function SettingsScreen() {
   const [defaultCalendarView, setDefaultCalendarView] = useState<'month' | 'week' | 'day'>('month')
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES)
   const [notificationTimeDraft, setNotificationTimeDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.dailyReminderTime)
+  const [longSessionHoursDraft, setLongSessionHoursDraft] = useState(String(DEFAULT_NOTIFICATION_PREFERENCES.longSessionReminderHours))
   const [sendingTestNotification, setSendingTestNotification] = useState(false)
 
   const refreshPendingCount = useCallback(async () => {
@@ -162,6 +163,7 @@ export function SettingsScreen() {
         .then((preferences) => {
           setNotificationPreferences(preferences)
           setNotificationTimeDraft(preferences.dailyReminderTime)
+          setLongSessionHoursDraft(String(preferences.longSessionReminderHours))
         })
         .catch(() => {})  }, [refreshPendingCount, refreshEntitlements, refresh])
   )
@@ -654,6 +656,32 @@ export function SettingsScreen() {
                       />
                     </View>
                   ))}
+                  <View style={styles.notificationTimeSection}>
+                    <Text style={[styles.subLabel, { color: colors.textMuted }]}>LONG SESSION REMINDER AFTER</Text>
+                    <View style={styles.notificationTimeRow}>
+                      <TextInput
+                        accessibilityLabel="Long session reminder threshold in hours"
+                        value={longSessionHoursDraft}
+                        onChangeText={setLongSessionHoursDraft}
+                        placeholder="10"
+                        keyboardType="number-pad"
+                        maxLength={2}
+                        editable={notificationPreferences.longSessionReminder}
+                        placeholderTextColor={colors.textMuted}
+                        style={[styles.notificationTimeInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceRaised, opacity: notificationPreferences.longSessionReminder ? 1 : 0.5 }]}
+                      />
+                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>hours</Text>
+                      <Button
+                        label="Save"
+                        size="sm"
+                        variant="outline"
+                        disabled={!notificationPreferences.longSessionReminder || !/^([1-9]|1[0-9]|2[0-4])$/.test(longSessionHoursDraft)}
+                        onPress={() => void updateNotificationPreferences({ longSessionReminderHours: Number(longSessionHoursDraft) })}
+                      />
+                    </View>
+                    <Text style={[styles.bodyText, { color: colors.textMuted }]}>Choose 1 to 24 hours. Applies when a session starts or resumes.</Text>
+                  </View>
+
                   <View style={styles.notificationTimeSection}>
                     <Text style={[styles.subLabel, { color: colors.textMuted }]}>DAILY REMINDER TIME (24-HOUR)</Text>
                     <View style={styles.notificationTimeRow}>
