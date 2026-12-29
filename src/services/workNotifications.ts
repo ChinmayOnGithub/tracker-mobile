@@ -119,6 +119,10 @@ async function ensurePermission(sound: NotificationSound): Promise<boolean> {
   }
 }
 
+export async function requestNotificationPermission(sound: NotificationSound): Promise<boolean> {
+  return ensurePermission(sound)
+}
+
 async function send(
   title: string,
   body: string,
