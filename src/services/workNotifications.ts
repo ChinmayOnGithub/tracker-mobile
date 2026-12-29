@@ -108,7 +108,7 @@ async function send(
   sound: NotificationSound
 ) {
   try {
-    if (!(await ensurePermission(sound))) return
+    if (!(await ensurePermission(sound))) return false
     foregroundSoundEnabled = sound === 'default'
     await Notifications.scheduleNotificationAsync({
       content: {
@@ -122,8 +122,10 @@ async function send(
       },
       trigger: null,
     })
+    return true
   } catch {
     // Notification failures must never turn a successful work action into an app error.
+    return false
   }
 }
 
@@ -234,9 +236,9 @@ export async function scheduleDailyWorkReminder(enabled: boolean, time = '20:30'
   }
 }
 
-export async function sendTestNotification() {
+export async function sendTestNotification(): Promise<boolean> {
   const preferences = await getNotificationPreferences()
-  await send(
+  return send(
     'Tracker notification test',
     `Your notification sound is set to ${preferences.sound === 'default' ? 'system default' : 'silent'}.`,
     { type: 'notification-test' },
