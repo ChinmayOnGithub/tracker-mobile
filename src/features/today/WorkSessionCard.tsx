@@ -45,6 +45,30 @@ interface WorkSessionCardProps {
   onSelectDate?: (date: string) => void
 }
 
+function to24hClock(value: string, format: '12h' | '24h'): string | null {
+  const input = value.trim()
+  if (format === '24h') return /^([01]\d|2[0-3]):[0-5]\d$/.test(input) ? input : null
+  const match = input.match(/^(0?[1-9]|1[0-2]):([0-5]\d)\s*(AM|PM)$/i)
+  if (!match) return null
+  const hour = (Number(match[1]) % 12) + (match[3].toUpperCase() === 'PM' ? 12 : 0)
+  return String(hour).padStart(2, '0') + ':' + match[2]
+}
+
+function from24hClock(value: string | null | undefined, format: '12h' | '24h'): string {
+  if (!value || format === '24h') return value || ''
+  const match = value.match(/^([01]\d|2[0-3]):([0-5]\d)$/)
+  if (!match) return value
+  const hour = Number(match[1])
+  return String(hour % 12 || 12) + ':' + match[2] + ' ' + (hour >= 12 ? 'PM' : 'AM')
+}
+
+function formatClockTimestamp(value: string | null | undefined, format: '12h' | '24h'): string {
+  if (!value) return ''
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return ''
+  return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12: format === '12h' }).format(date)
+}
+
 function getStoredSessionSeconds(s: WorkSession): number {
   if (typeof s.elapsedSeconds === 'number' && s.elapsedSeconds >= 0) {
     return s.elapsedSeconds
@@ -61,6 +85,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const router = useRouter()
   const { widgetAction, widgetRequest } = useLocalSearchParams<{ widgetAction?: string; widgetRequest?: string }>()
   const today = todayYmd()
+  const [timeFormat, setTimeFormat] = useState<'12h' | '24h'>('24h')
   const processedWidgetActionRef = useRef<string | null>(null)
   const startRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
   const manualRequestIdRef = useRef<{ fingerprint: string; id: string } | null>(null)
@@ -89,6 +114,14 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   useEffect(() => {
     if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true)
+  }, [])
+
+  useEffect(() => {
+    let mounted = true
+    trackerApi.getSettings().then(({ settings }) => {
+      if (mounted) setTimeFormat(settings.appearance.timeFormat === '12h' ? '12h' : '24h')
+    }).catch(() => {})
+    return () => { mounted = false }
   }, [])
 
   const applyResponse = useCallback(
@@ -246,17 +279,17 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setActionLoading(true)
     setError(null)
     try {
-      const fingerprint = JSON.stringify([date, workMode, inTime.trim() || null])
+      const normalizedStartTime = inTime.trim() ? to24hClock(inTime, timeFormat) : undefined
+      if (inTime.trim() && !normalizedStartTime) {
+        setError(timeFormat === '12h' ? 'Enter a valid start time, e.g. 9:30 AM' : 'Enter a valid start time in HH:mm format')
+        return
+      }
+      const fingerprint = JSON.stringify([date, workMode, normalizedStartTime || null])
       const requestId = startRequestIdRef.current?.fingerprint === fingerprint
         ? startRequestIdRef.current.id
         : createWorkSessionRequestId()
       startRequestIdRef.current = { fingerprint, id: requestId }
-      const res = await trackerApi.startWorkSession(
-        date,
-        workMode,
-        inTime.trim() || undefined,
-        requestId
-      )
+      const res = await trackerApi.startWorkSession(date, workMode, normalizedStartTime ?? undefined, requestId)
       startRequestIdRef.current = null
       setSession(res.session)
       setInTime('')
@@ -287,24 +320,36 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }
 
   const handleLogManual = async () => {
-    const hours = parseFloat(manualHours)
-    if (!Number.isFinite(hours) || hours < 0.25 || hours > 24) {
-      setError('Please enter a valid duration between 0.25 and 24 hours')
+    const hasStart = inTime.trim().length > 0
+    const hasEnd = outTime.trim().length > 0
+    const normalizedInTime = hasStart ? to24hClock(inTime, timeFormat) : null
+    const normalizedOutTime = hasEnd ? to24hClock(outTime, timeFormat) : null
+    const hasTimeRange = hasStart && hasEnd
+    if (hasStart !== hasEnd || (hasTimeRange && (!normalizedInTime || !normalizedOutTime || normalizedOutTime <= normalizedInTime))) {
+      setError(timeFormat === '12h' ? 'Enter valid start and end times, with the end later than the start.' : 'Enter valid HH:mm start and end times, with the end later than the start.')
+      return
+    }
+    const hours = Number(manualHours)
+    if (!hasTimeRange && (!Number.isFinite(hours) || hours < 0.25 || hours > 24)) {
+      setError('Please enter a valid duration between 0.25 and 24 hours, or provide both start and end times.')
       return
     }
 
     setActionLoading(true)
     setError(null)
     try {
-      const durationMinutes = Math.round(hours * 60)
-      const fingerprint = JSON.stringify([date, workMode, durationMinutes])
+      const durationMinutes = hasTimeRange ? undefined : Math.round(hours * 60)
+      const timeRange = hasTimeRange ? { inTime: normalizedInTime!, outTime: normalizedOutTime! } : undefined
+      const fingerprint = JSON.stringify([date, workMode, durationMinutes, timeRange])
       const requestId = manualRequestIdRef.current?.fingerprint === fingerprint
         ? manualRequestIdRef.current.id
         : createWorkSessionRequestId()
       manualRequestIdRef.current = { fingerprint, id: requestId }
-      const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes, requestId)
+      const res = await trackerApi.logManualWorkSession(date, workMode, durationMinutes, requestId, timeRange)
       manualRequestIdRef.current = null
       setSession(res.session)
+      setInTime('')
+      setOutTime('')
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
@@ -415,8 +460,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setAdvancedOptionsOpen(true)
     setEditingSessionId(target.id)
     setWorkMode(target.mode)
-    setInTime(target.inTime ?? '')
-    setOutTime(target.outTime ?? '')
+    setInTime(from24hClock(target.inTime || (target.startedAt ? new Date(target.startedAt).toTimeString().slice(0, 5) : ''), timeFormat))
+    setOutTime(from24hClock(target.outTime || (target.endedAt ? new Date(target.endedAt).toTimeString().slice(0, 5) : ''), timeFormat))
     setManualHours((getStoredSessionSeconds(target) / 3600).toFixed(2))
     setLoggingType('manual')
   }
@@ -426,12 +471,15 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     if (!target) return
 
     setError(null)
-    if (target.loggingMode === 'timer') {
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(inTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(outTime)) {
-        setError('Enter both in and out times in HH:mm format')
+    const editingTimeRange = target.loggingMode === 'timer' || Boolean(target.startedAt && target.endedAt)
+    const normalizedInTime = editingTimeRange ? to24hClock(inTime, timeFormat) : null
+    const normalizedOutTime = editingTimeRange ? to24hClock(outTime, timeFormat) : null
+    if (editingTimeRange) {
+      if (!normalizedInTime || !normalizedOutTime) {
+        setError(timeFormat === '12h' ? 'Enter valid times, e.g. 9:30 AM' : 'Enter both in and out times in HH:mm format')
         return
       }
-      if (outTime <= inTime) {
+      if (normalizedOutTime <= normalizedInTime) {
         setError('Out time must be later than in time on the same day')
         return
       }
@@ -445,11 +493,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
     setActionLoading(true)
     try {
-      if (target.loggingMode === 'timer') {
+      if (editingTimeRange) {
         await trackerApi.updateWorkSession(target.id, {
           mode: workMode,
-          inTime,
-          outTime,
+          inTime: normalizedInTime!,
+          outTime: normalizedOutTime!,
         }, target.version)
       } else {
         const hours = Number(manualHours)
@@ -844,7 +892,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 ACTIVE SESSION ({session?.mode.toUpperCase()})
               </Text>
               <Text style={styles.inTimeLabel}>
-                {session?.startedAt ? `Started at ${new Date(session.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'In progress'}
+                {session?.startedAt ? `Started at ${formatClockTimestamp(session.startedAt, timeFormat)}` : 'In progress'}
               </Text>
             </View>
 
