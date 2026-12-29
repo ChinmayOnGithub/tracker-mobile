@@ -410,6 +410,8 @@ export function SettingsScreen() {
                     ? 'Work'
                     : activeSubpage === 'calendar'
                       ? 'Calendar'
+                      : activeSubpage === 'notifications'
+                      ? 'Notifications'
                       : activeSubpage === 'sync'
                         ? 'Sync'
                         : activeSubpage === 'storage'
