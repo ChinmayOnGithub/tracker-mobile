@@ -52,6 +52,7 @@ export function VaultScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
 
   // New folder modal
   const [folderModalVisible, setFolderModalVisible] = useState(false)
@@ -66,7 +67,7 @@ export function VaultScreen() {
       setError(null)
 
       try {
-        const res = await trackerApi.getVaultItems(currentFolderId)
+        const res = await trackerApi.getVaultItems(currentFolderId, { query: searchQuery, limit: 100 })
         setItems(res.items)
         if (res.breadcrumbs && res.breadcrumbs.length > 0) {
           setBreadcrumbs(res.breadcrumbs)
@@ -87,7 +88,7 @@ export function VaultScreen() {
         setRefreshing(false)
       }
     },
-    [currentFolderId, db]
+    [currentFolderId, db, searchQuery]
   )
 
   useFocusEffect(
@@ -101,6 +102,13 @@ export function VaultScreen() {
       void loadVault()
     })
   }, [loadVault])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadVault()
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [searchQuery, loadVault])
 
   const handleCreateFolder = async () => {
     const trimmed = folderName.trim()
@@ -181,6 +189,15 @@ export function VaultScreen() {
               setFolderModalVisible(true)
             }}
             accessibilityLabel="Create new vault folder"
+          />
+        </View>
+
+        <View style={styles.searchWrap}>
+          <Input
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search files and folders"
+            accessibilityLabel="Search Vault files and folders"
           />
         </View>
 
@@ -372,7 +389,7 @@ const styles = StyleSheet.create({
     fontSize: typography.sm.fontSize,
     lineHeight: typography.sm.lineHeight,
   },
-  breadcrumbScroll: {
+  searchWrap: {\n    marginTop: spacing.sm,\n  },\n  breadcrumbScroll: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: spacing.xs,
