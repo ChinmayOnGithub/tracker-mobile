@@ -396,7 +396,10 @@ const styles = StyleSheet.create({
     fontSize: typography.sm.fontSize,
     lineHeight: typography.sm.lineHeight,
   },
-  searchWrap: {\n    marginTop: spacing.sm,\n  },\n  breadcrumbScroll: {
+  searchWrap: {
+    marginTop: spacing.sm,
+  },
+  breadcrumbScroll: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: spacing.xs,
