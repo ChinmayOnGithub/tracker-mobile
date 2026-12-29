@@ -41,15 +41,25 @@ import { SettingsRow } from './components/SettingsRow'
 import { SettingsSyncQueue, type SettingsSaveState } from './state/SettingsSyncQueue'
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
+  getNotificationPermissionStatus,
   getNotificationPreferences,
+  openSystemNotificationSettings,
   requestNotificationPermission,
   saveNotificationPreferences,
   sendTestNotification,
   type NotificationPreferences,
 } from '@/services/workNotifications'
+import { HapticsService } from '@/shared/interaction/haptics'
+import {
+  useInteractionSettings,
+  type LandingScreenOption,
+  type ReduceMotionMode,
+  type UndoDurationSeconds,
+} from '@/shared/interaction/interactionSettings'
 
 type SubpageKey =
   | 'appearance'
+  | 'interaction'
   | 'work'
   | 'calendar'
   | 'notifications'
@@ -122,6 +132,7 @@ export function SettingsScreen() {
   const { user, logout } = useAuth()
   const { isPro, refreshEntitlements } = useEntitlements()
   const { mode, setMode, accent, setAccent, colors } = useTheme()
+  const { settings: interaction, updateInteraction } = useInteractionSettings()
   const db = useSQLiteContext()
   const outboxRepo = useMemo(() => new OutboxRepository(db), [db])
   const settingsRepo = useMemo(() => new SettingsRepository(db), [db])
@@ -136,6 +147,7 @@ export function SettingsScreen() {
   const [leaveModalVisible, setLeaveModalVisible] = useState(false)
   const [resettingOnboarding, setResettingOnboarding] = useState(false)
   const [defaultCalendarView, setDefaultCalendarView] = useState<'month' | 'week' | 'day'>('month')
+  const [permissionStatus, setPermissionStatus] = useState<'granted' | 'denied' | 'undetermined'>('undetermined')
   const [notificationPreferences, setNotificationPreferences] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES)
   const [notificationTimeDraft, setNotificationTimeDraft] = useState(DEFAULT_NOTIFICATION_PREFERENCES.dailyReminderTime)
   const [longSessionHoursDraft, setLongSessionHoursDraft] = useState(String(DEFAULT_NOTIFICATION_PREFERENCES.longSessionReminderHours))
@@ -155,6 +167,7 @@ export function SettingsScreen() {
       void refreshPendingCount()
       void refreshEntitlements()
       void refresh()
+      void getNotificationPermissionStatus().then(setPermissionStatus).catch(() => {})
       void SecureStore.getItemAsync('tracker.calendar.defaultView')
         .then((v) => {
           if (v === 'month' || v === 'week' || v === 'day') setDefaultCalendarView(v)
@@ -321,6 +334,12 @@ export function SettingsScreen() {
           onPress={() => setActiveSubpage('appearance')}
         />
         <SettingsRow
+          icon="zap"
+          title="Interaction"
+          subtitle={`Haptics ${interaction.hapticFeedback ? 'on' : 'off'} · Motion ${interaction.reduceMotion}`}
+          onPress={() => setActiveSubpage('interaction')}
+        />
+        <SettingsRow
           icon="clock"
           title="Work"
           subtitle={`${settings.workHours.weeklyGoal}h/week · Starts ${settings.workHours.startOfWeek}`}
@@ -416,17 +435,19 @@ export function SettingsScreen() {
               <Text style={[styles.modalTitle, { color: colors.text }]}>
                 {activeSubpage === 'appearance'
                   ? 'Appearance'
-                  : activeSubpage === 'work'
-                    ? 'Work'
-                    : activeSubpage === 'calendar'
-                      ? 'Calendar'
-                      : activeSubpage === 'notifications'
-                      ? 'Notifications'
-                      : activeSubpage === 'sync'
-                        ? 'Sync'
-                        : activeSubpage === 'storage'
-                          ? 'Backup'
-                          : 'Security'}
+                  : activeSubpage === 'interaction'
+                    ? 'Interaction'
+                    : activeSubpage === 'work'
+                      ? 'Work'
+                      : activeSubpage === 'calendar'
+                        ? 'Calendar'
+                        : activeSubpage === 'notifications'
+                          ? 'Notifications'
+                          : activeSubpage === 'sync'
+                            ? 'Sync'
+                            : activeSubpage === 'storage'
+                              ? 'Backup'
+                              : 'Security'}
               </Text>
               <TouchableOpacity
                 onPress={() => setActiveSubpage(null)}
@@ -545,6 +566,146 @@ export function SettingsScreen() {
                       onValueChange={(v) =>
                         void patch({ appearance: { animations: v ? 'on' : 'off' } })
                       }
+                      trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
+                    />
+                  </View>
+                </>
+              ) : null}
+
+              {activeSubpage === 'interaction' ? (
+                <>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <Text style={[styles.switchLabel, { color: colors.text }]}>Haptic feedback</Text>
+                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>Feedback for important actions</Text>
+                    </View>
+                    <Switch
+                      value={interaction.hapticFeedback}
+                      onValueChange={(next) => {
+                        void updateInteraction({ hapticFeedback: next }).then(() => {
+                          if (next) HapticsService.triggerAction('toggleSetting')
+                        })
+                      }}
+                      trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
+                    />
+                  </View>
+
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>REDUCE MOTION</Text>
+                  <View style={styles.row}>
+                    {(['system', 'on', 'off'] as ReduceMotionMode[]).map((rm) => {
+                      const active = interaction.reduceMotion === rm
+                      return (
+                        <TouchableOpacity
+                          key={rm}
+                          onPress={() => {
+                            HapticsService.triggerAction('toggleSetting')
+                            void updateInteraction({ reduceMotion: rm })
+                          }}
+                          style={[
+                            styles.chip,
+                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                            {rm === 'system' ? 'System' : rm === 'on' ? 'On' : 'Off'}
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <Text style={[styles.switchLabel, { color: colors.text }]}>Keep screen awake</Text>
+                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>While viewing an active timer</Text>
+                    </View>
+                    <Switch
+                      value={interaction.keepScreenAwakeOnTimer}
+                      onValueChange={(next) => {
+                        HapticsService.triggerAction('toggleSetting')
+                        void updateInteraction({ keepScreenAwakeOnTimer: next })
+                      }}
+                      trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
+                    />
+                  </View>
+
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <Text style={[styles.switchLabel, { color: colors.text }]}>Confirm before finishing</Text>
+                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>Ask before ending a work session</Text>
+                    </View>
+                    <Switch
+                      value={interaction.confirmBeforeFinishWork}
+                      onValueChange={(next) => {
+                        HapticsService.triggerAction('toggleSetting')
+                        void updateInteraction({ confirmBeforeFinishWork: next })
+                      }}
+                      trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
+                    />
+                  </View>
+
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>UNDO DURATION</Text>
+                  <View style={styles.row}>
+                    {([3, 5, 8] as UndoDurationSeconds[]).map((sec) => {
+                      const active = interaction.undoDurationSeconds === sec
+                      return (
+                        <TouchableOpacity
+                          key={sec}
+                          onPress={() => {
+                            HapticsService.triggerAction('toggleSetting')
+                            void updateInteraction({ undoDurationSeconds: sec })
+                          }}
+                          style={[
+                            styles.chip,
+                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                            {sec}s
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>DEFAULT LANDING SCREEN</Text>
+                  <View style={styles.row}>
+                    {(['today', 'calendar', 'work', 'notes'] as LandingScreenOption[]).map((scr) => {
+                      const active = interaction.defaultLandingScreen === scr
+                      return (
+                        <TouchableOpacity
+                          key={scr}
+                          onPress={() => {
+                            HapticsService.triggerAction('toggleSetting')
+                            void updateInteraction({ defaultLandingScreen: scr })
+                          }}
+                          style={[
+                            styles.chip,
+                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                          ]}
+                        >
+                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
+                            {scr.charAt(0).toUpperCase() + scr.slice(1)}
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <Text style={[styles.switchLabel, { color: colors.text }]}>Double-tap active tab</Text>
+                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>Scroll the current tab to the top</Text>
+                    </View>
+                    <Switch
+                      value={interaction.doubleTapTabToTop}
+                      onValueChange={(next) => {
+                        HapticsService.triggerAction('toggleSetting')
+                        void updateInteraction({ doubleTapTabToTop: next })
+                      }}
                       trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
                     />
                   </View>
@@ -671,6 +832,24 @@ export function SettingsScreen() {
 
               {activeSubpage === 'notifications' ? (
                 <>
+                  <View style={styles.notificationPreferenceRow}>
+                    <View style={styles.notificationPreferenceCopy}>
+                      <Text style={[styles.switchLabel, { color: colors.text }]}>
+                        Android Permission: {permissionStatus === 'granted' ? 'Allowed' : permissionStatus === 'denied' ? 'Blocked' : 'Not requested'}
+                      </Text>
+                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>
+                        {permissionStatus === 'granted'
+                          ? 'System notifications are enabled for Tracker.'
+                          : 'Enable notifications in Android Settings to receive alerts and timer controls.'}
+                      </Text>
+                    </View>
+                    <Button
+                      label="OS Settings"
+                      size="sm"
+                      variant="outline"
+                      onPress={() => void openSystemNotificationSettings()}
+                    />
+                  </View>
                   <Text style={[styles.bodyText, { color: colors.textMuted }]}>
                     Control each Tracker alert on this device. These preferences are stored locally and do not change your work-session data.
                   </Text>

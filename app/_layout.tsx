@@ -7,6 +7,8 @@ import { EntitlementProvider } from '@/auth/EntitlementProvider'
 import { ThemeProvider, useTheme } from '@/theme/ThemeContext'
 import { migrateDatabase } from '@/db/migrations'
 import { NetworkStatusProvider } from '@/components/NetworkStatusProvider'
+import { InteractionProvider } from '@/shared/interaction/interactionSettings'
+import { SnackbarProvider } from '@/shared/interaction/snackbar/SnackbarProvider'
 
 function ThemedStatusBar() {
   const { isDark } = useTheme()
@@ -21,9 +23,13 @@ export default function RootLayout() {
         <SQLiteProvider databaseName="tracker.db" onInit={migrateDatabase}>
           <AuthProvider>
             <EntitlementProvider>
-              <NetworkStatusProvider>
-                <Stack screenOptions={{ headerShown: false }} />
-              </NetworkStatusProvider>
+              <InteractionProvider>
+                <SnackbarProvider>
+                  <NetworkStatusProvider>
+                    <Stack screenOptions={{ headerShown: false, animation: 'fade' }} />
+                  </NetworkStatusProvider>
+                </SnackbarProvider>
+              </InteractionProvider>
             </EntitlementProvider>
           </AuthProvider>
         </SQLiteProvider>

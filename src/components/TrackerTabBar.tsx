@@ -10,8 +10,11 @@ import {
   computeTabBarLayout,
   dispatchTabBarPress,
 } from '@/navigation/bottomNavConfig'
+import { HapticsService } from '@/shared/interaction/haptics'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
 import { useTheme } from '@/theme/ThemeContext'
 import { layout } from '@/theme/tokens'
+import { appEvents } from '@/utils/events'
 
 type ExpoBottomTabBarProps = Parameters<NonNullable<ComponentProps<typeof Tabs>['tabBar']>>[0]
 
@@ -30,6 +33,7 @@ export function TrackerTabBar({
 }: TrackerTabBarProps) {
   const safeInsets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const { settings } = useInteractionSettings()
 
   // React Navigation passes `insets` alongside SafeAreaProvider; take max so
   // bottom system gesture/button navigation inset is never double-added or missed.
@@ -41,6 +45,10 @@ export function TrackerTabBar({
   const isMoreHighlighted = moreOpen || HIDDEN_TAB_ROUTES.has(activeRouteName)
 
   const handleRoutePress = (routeName: string) => {
+    if (activeRouteName === routeName && settings.doubleTapTabToTop) {
+      HapticsService.selection()
+      appEvents.emit('tab:scrollToTop', routeName)
+    }
     dispatchTabBarPress({
       routes: state.routes,
       activeRouteName,

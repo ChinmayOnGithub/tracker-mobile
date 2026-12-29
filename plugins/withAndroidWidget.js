@@ -28,14 +28,71 @@ function withAndroidWidget(config) {
         _: "Live work timer, today's hours, and total weekly hours against your target.",
       })
     }
+
+    const shortcutStrings = [
+      ['shortcut_start_work_short', 'Start Work'],
+      ['shortcut_start_work_long', 'Start work session'],
+      ['shortcut_add_note_short', 'Add Note'],
+      ['shortcut_add_note_long', 'Create a quick note'],
+      ['shortcut_journal_short', "Today's Journal"],
+      ['shortcut_journal_long', "Open today's journal"],
+    ]
+    for (const [name, value] of shortcutStrings) {
+      const existing = strings.find((s) => s.$.name === name)
+      if (existing) existing._ = value
+      else strings.push({ $: { name }, _: value })
+    }
     xmlConfig.modResults.resources.string = strings
     return xmlConfig
   })
 
-  // 2. Add Today & Work widget receivers to AndroidManifest.xml
+  // 2. Add Today & Work widget receivers, Quick Settings TileService, and Launcher Shortcuts to AndroidManifest.xml
   config = withAndroidManifest(config, (manifestConfig) => {
     const mainApplication = manifestConfig.modResults.manifest.application?.[0]
     if (!mainApplication) return manifestConfig
+
+    // Register static shortcuts meta-data on MainActivity
+    const mainActivity = (mainApplication.activity || []).find(
+      (a) => a.$['android:name'] === '.MainActivity'
+    )
+    if (mainActivity) {
+      mainActivity['meta-data'] = mainActivity['meta-data'] || []
+      const hasShortcutsMeta = mainActivity['meta-data'].some(
+        (m) => m.$['android:name'] === 'android.app.shortcuts'
+      )
+      if (!hasShortcutsMeta) {
+        mainActivity['meta-data'].push({
+          $: {
+            'android:name': 'android.app.shortcuts',
+            'android:resource': '@xml/shortcuts',
+          },
+        })
+      }
+    }
+
+    // Register Quick Settings TileService
+    mainApplication.service = mainApplication.service || []
+    const tileFqcn = 'com.chinmaypatil.tracker.widget.TrackerWorkTileService'
+    const tileShort = '.widget.TrackerWorkTileService'
+    const existingTile = mainApplication.service.find(
+      (s) => s.$['android:name'] === tileFqcn || s.$['android:name'] === tileShort
+    )
+    if (!existingTile) {
+      mainApplication.service.push({
+        $: {
+          'android:name': tileShort,
+          'android:exported': 'true',
+          'android:icon': '@drawable/ic_launcher_monochrome',
+          'android:label': 'Work Timer',
+          'android:permission': 'android.permission.BIND_QUICK_SETTINGS_TILE',
+        },
+        'intent-filter': [
+          {
+            action: [{ $: { 'android:name': 'android.service.quicksettings.action.QS_TILE' } }],
+          },
+        ],
+      })
+    }
 
     mainApplication.receiver = mainApplication.receiver || []
 
@@ -155,7 +212,7 @@ function withAndroidWidget(config) {
       for (const file of ['tracker_today_widget.xml', 'tracker_work_widget.xml']) {
         fs.copyFileSync(path.join(widgetFilesDir, file), path.join(layoutDir, file))
       }
-      for (const file of ['tracker_today_widget_info.xml', 'tracker_work_widget_info.xml']) {
+      for (const file of ['tracker_today_widget_info.xml', 'tracker_work_widget_info.xml', 'shortcuts.xml']) {
         fs.copyFileSync(path.join(widgetFilesDir, file), path.join(xmlDir, file))
       }
       for (const file of [
@@ -165,8 +222,24 @@ function withAndroidWidget(config) {
         'tracker_widget_btn_amber.xml',
         'tracker_widget_btn_red.xml',
         'tracker_widget_refresh_bg.xml',
+        'ic_launcher_monochrome.xml',
       ]) {
         fs.copyFileSync(path.join(widgetFilesDir, file), path.join(drawableDir, file))
+      }
+
+      // Ensure adaptive icons include the monochrome layer for Android 13+ themed icons
+      for (const iconXml of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+        const iconPath = path.join(resDir, 'mipmap-anydpi-v26', iconXml)
+        if (fs.existsSync(iconPath)) {
+          let iconXmlContent = fs.readFileSync(iconPath, 'utf8')
+          if (!iconXmlContent.includes('ic_launcher_monochrome')) {
+            iconXmlContent = iconXmlContent.replace(
+              '</adaptive-icon>',
+              '    <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>\n</adaptive-icon>'
+            )
+            fs.writeFileSync(iconPath, iconXmlContent)
+          }
+        }
       }
 
       // Copy Kotlin source files to package directory
@@ -187,6 +260,7 @@ function withAndroidWidget(config) {
         'TodayWidgetProvider.kt',
         'WorkWidgetProvider.kt',
         'WorkWidgetSyncWorker.kt',
+        'TrackerWorkTileService.kt',
         'TrackerWidgetModule.kt',
         'TrackerWidgetPackage.kt',
       ]) {

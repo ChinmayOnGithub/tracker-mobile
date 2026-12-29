@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   StyleSheet,
   Text,
@@ -7,6 +9,12 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import {
+  MOTION_DURATIONS,
+  getEffectiveDuration,
+  getEffectivePressScale,
+} from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { layout, radius, spacing, typography } from '@/theme/tokens'
 
@@ -39,7 +47,17 @@ export function Button({
   accessibilityHint,
 }: ButtonProps) {
   const { colors } = useTheme()
+  const { isReduceMotion } = useInteractionSettings()
+  const [scaleAnim] = useState(() => new Animated.Value(1))
   const isDisabled = disabled || loading
+
+  const animatePress = (toValue: number) => {
+    Animated.timing(scaleAnim, {
+      toValue,
+      duration: getEffectiveDuration(MOTION_DURATIONS.fast, isReduceMotion),
+      useNativeDriver: true,
+    }).start()
+  }
 
   const variantStyle =
     variant === 'secondary'
@@ -81,33 +99,39 @@ export function Button({
       : styles.label_size_md
 
   return (
-    <Pressable
-      accessibilityHint={accessibilityHint}
-      accessibilityLabel={accessibilityLabel || label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: isDisabled, busy: loading }}
-      disabled={isDisabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.base,
-        variantStyle,
-        sizeStyle,
-        pressed && !isDisabled && pressedStyle,
-        isDisabled && styles.disabled,
-        style,
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator
-          color={variant === 'ghost' ? colors.primary : colors.white}
-          size="small"
-        />
-      ) : (
-        <Text style={[styles.label, { color: labelColor }, labelSizeStyle, labelStyle]}>
-          {label}
-        </Text>
-      )}
-    </Pressable>
+    <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+      <Pressable
+        accessibilityHint={accessibilityHint}
+        accessibilityLabel={accessibilityLabel || label}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: isDisabled, busy: loading }}
+        disabled={isDisabled}
+        onPress={onPress}
+        onPressIn={() => {
+          if (!isDisabled) animatePress(getEffectivePressScale(isReduceMotion))
+        }}
+        onPressOut={() => animatePress(1)}
+        style={({ pressed }) => [
+          styles.base,
+          variantStyle,
+          sizeStyle,
+          pressed && !isDisabled && pressedStyle,
+          isDisabled && styles.disabled,
+          style,
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator
+            color={variant === 'ghost' ? colors.primary : colors.white}
+            size="small"
+          />
+        ) : (
+          <Text style={[styles.label, { color: labelColor }, labelSizeStyle, labelStyle]}>
+            {label}
+          </Text>
+        )}
+      </Pressable>
+    </Animated.View>
   )
 }
 

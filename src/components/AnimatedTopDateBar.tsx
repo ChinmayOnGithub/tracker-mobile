@@ -4,6 +4,8 @@ import { useSegments } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { useDateContext } from '@/context/DateContext'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { MOTION_DURATIONS, getEffectiveDuration } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { radius, spacing, typography } from '@/theme/tokens'
 
@@ -15,6 +17,7 @@ export function AnimatedTopDateBar() {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
   const { selectedDate, today, goToday, stepDate, getBarLabel } = useDateContext()
+  const { isReduceMotion } = useInteractionSettings()
 
   // Resolve current tab name from expo-router segments: e.g. ['(app)', '(tabs)', 'calendar']
   const lastSegment = segments[segments.length - 1]
@@ -26,10 +29,10 @@ export function AnimatedTopDateBar() {
   useEffect(() => {
     Animated.timing(animValue, {
       toValue: isVisible ? 1 : 0,
-      duration: 240,
+      duration: getEffectiveDuration(MOTION_DURATIONS.emphasized, isReduceMotion),
       useNativeDriver: false,
     }).start()
-  }, [isVisible, animValue])
+  }, [isReduceMotion, isVisible, animValue])
 
   const totalHeight = insets.top + BAR_CONTENT_HEIGHT
 

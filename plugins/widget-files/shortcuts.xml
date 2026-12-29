@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start_work"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_monochrome"
+        android:shortcutShortLabel="@string/shortcut_start_work_short"
+        android:shortcutLongLabel="@string/shortcut_start_work_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="tracker:///work?widgetAction=start"
+            android:targetPackage="com.chinmaypatil.tracker"
+            android:targetClass="com.chinmaypatil.tracker.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="add_note"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_monochrome"
+        android:shortcutShortLabel="@string/shortcut_add_note_short"
+        android:shortcutLongLabel="@string/shortcut_add_note_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="tracker:///(tabs)/notes"
+            android:targetPackage="com.chinmaypatil.tracker"
+            android:targetClass="com.chinmaypatil.tracker.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="today_journal"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_monochrome"
+        android:shortcutShortLabel="@string/shortcut_journal_short"
+        android:shortcutLongLabel="@string/shortcut_journal_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="tracker:///journal"
+            android:targetPackage="com.chinmaypatil.tracker"
+            android:targetClass="com.chinmaypatil.tracker.MainActivity" />
+    </shortcut>
+</shortcuts>

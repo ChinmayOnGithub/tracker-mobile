@@ -4,9 +4,24 @@ import { useAuth } from '@/auth/AuthProvider'
 import { trackerApi } from '@/api/client'
 import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
+import { useInteractionSettings, type LandingScreenOption } from '@/shared/interaction/interactionSettings'
+
+function resolveLandingHref(option: LandingScreenOption): '/(app)/(tabs)' | '/(app)/(tabs)/calendar' | '/(app)/(tabs)/work' | '/(app)/(tabs)/notes' {
+  switch (option) {
+    case 'calendar':
+      return '/(app)/(tabs)/calendar'
+    case 'work':
+      return '/(app)/(tabs)/work'
+    case 'notes':
+      return '/(app)/(tabs)/notes'
+    default:
+      return '/(app)/(tabs)'
+  }
+}
 
 export default function IndexRoute() {
   const { isLoading, isAuthenticated } = useAuth()
+  const { settings: interaction, isLoaded: interactionLoaded } = useInteractionSettings()
   const [checkingOnboarding, setCheckingOnboarding] = useState(false)
   const [targetRoute, setTargetRoute] = useState<string | null>(null)
 
@@ -26,12 +41,12 @@ export default function IndexRoute() {
           if (!res.state || res.state.status !== 'COMPLETED') {
             setTargetRoute('/(app)/onboarding')
           } else {
-            setTargetRoute('/(app)/(tabs)')
+            setTargetRoute(resolveLandingHref(interaction.defaultLandingScreen))
           }
         }
       } catch {
         if (active) {
-          setTargetRoute('/(app)/(tabs)')
+          setTargetRoute(resolveLandingHref(interaction.defaultLandingScreen))
         }
       } finally {
         if (active) {
@@ -40,14 +55,14 @@ export default function IndexRoute() {
       }
     }
 
-    if (!isLoading) {
+    if (!isLoading && interactionLoaded) {
       void checkState()
     }
 
     return () => {
       active = false
     }
-  }, [isLoading, isAuthenticated])
+  }, [interaction.defaultLandingScreen, interactionLoaded, isLoading, isAuthenticated])
 
   if (isLoading || checkingOnboarding || !targetRoute) {
     return (

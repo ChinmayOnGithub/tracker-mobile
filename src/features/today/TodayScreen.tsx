@@ -795,7 +795,7 @@ export function TodayScreen() {
   }
 
   return (
-    <Screen onRefresh={() => void load(true)} refreshing={refreshing}>
+    <Screen scrollToTopRoute="index" onRefresh={() => void load(true)} refreshing={refreshing}>
       {error ? <ErrorView message={error} /> : null}
 
       {/* Primary Section: TASKS */}

@@ -11,8 +11,9 @@ export type AppEventType =
   | 'sync:completed'
   | 'date:changed'
   | 'settings:changed'
+  | 'tab:scrollToTop'
 
-type Listener = () => void
+type Listener = (payload?: string) => void
 
 class AppEventBus {
   private listeners: Map<AppEventType, Set<Listener>> = new Map()
@@ -31,12 +32,12 @@ class AppEventBus {
     return this.subscribe(event, callback)
   }
 
-  emit(event: AppEventType): void {
+  emit(event: AppEventType, payload?: string): void {
     const set = this.listeners.get(event)
     if (set) {
       set.forEach((cb) => {
         try {
-          cb()
+          cb(payload)
         } catch (err) {
           console.warn(`[AppEventBus] Error in listener for ${event}:`, err)
         }

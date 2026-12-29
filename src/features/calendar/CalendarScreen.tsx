@@ -693,7 +693,7 @@ export function CalendarScreen() {
   })
 
   return (
-    <Screen onRefresh={() => void loadData(true)} refreshing={refreshing}>
+    <Screen scrollToTopRoute="calendar" onRefresh={() => void loadData(true)} refreshing={refreshing}>
       {/* Top Header & Sync Bar */}
       <View style={styles.header}>
         <View style={styles.titleRow}>

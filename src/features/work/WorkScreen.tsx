@@ -503,6 +503,7 @@ export function WorkScreen() {
 
   return (
     <Screen
+      scrollToTopRoute="work"
       onRefresh={() => void loadData({ force: true, isPull: true })}
       refreshing={refreshing}
       scrollable

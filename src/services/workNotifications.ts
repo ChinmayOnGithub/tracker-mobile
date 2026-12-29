@@ -1,10 +1,13 @@
 import * as Notifications from 'expo-notifications'
 import * as SecureStore from 'expo-secure-store'
-import { Platform } from 'react-native'
+import { Linking, Platform } from 'react-native'
 
 const DAILY_REMINDER_ID_KEY = 'tracker.notifications.dailyReminderId'
 const LONG_SESSION_ID_KEY = 'tracker.notifications.longSessionId'
 const LONG_SESSION_META_KEY = 'tracker.notifications.longSessionMeta'
+export const WORK_ACTIVE_NOTIFICATION_ID = 'tracker-work-active'
+export const WORK_RUNNING_CATEGORY = 'tracker-work-running'
+export const WORK_PAUSED_CATEGORY = 'tracker-work-paused'
 
 export type NotificationSound = 'default' | 'silent'
 
@@ -270,4 +273,129 @@ export async function sendTestNotification(): Promise<boolean> {
     { type: 'notification-test' },
     preferences.sound
   )
+}
+
+export async function getNotificationPermissionStatus(): Promise<
+  'granted' | 'denied' | 'undetermined'
+> {
+  try {
+    const perms = await Notifications.getPermissionsAsync()
+    if (perms.granted) return 'granted'
+    if (perms.canAskAgain === false) return 'denied'
+    return 'undetermined'
+  } catch {
+    return 'undetermined'
+  }
+}
+
+export async function openSystemNotificationSettings(): Promise<void> {
+  try {
+    await Linking.openSettings()
+  } catch {
+    // Ignore if platform doesn't support settings deep-link
+  }
+}
+
+export async function registerWorkNotificationCategories(): Promise<void> {
+  try {
+    await Promise.all([
+      Notifications.setNotificationCategoryAsync(WORK_RUNNING_CATEGORY, [
+        { identifier: 'PAUSE', buttonTitle: 'Pause', options: { opensAppToForeground: false } },
+        { identifier: 'FINISH', buttonTitle: 'Finish', options: { opensAppToForeground: false } },
+      ]),
+      Notifications.setNotificationCategoryAsync(WORK_PAUSED_CATEGORY, [
+        { identifier: 'RESUME', buttonTitle: 'Resume', options: { opensAppToForeground: false } },
+        { identifier: 'FINISH', buttonTitle: 'Finish', options: { opensAppToForeground: false } },
+      ]),
+    ])
+  } catch {
+    // Non-fatal in unsupported environments
+  }
+}
+
+/**
+ * Maintain a single persistent notification for the active/paused work session
+ * using a stable identifier so Android updates it in-place without spam.
+ */
+export async function syncActiveWorkNotification(input: {
+  status: 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'IDLE'
+  mode?: 'office' | 'wfh'
+  startedAt?: string | null
+  elapsedSeconds?: number
+}): Promise<void> {
+  try {
+    if (input.status !== 'ACTIVE' && input.status !== 'PAUSED') {
+      await clearActiveWorkNotification()
+      return
+    }
+    const preferences = await getNotificationPreferences()
+    if (!(await ensurePermission(preferences.sound))) return
+    await registerWorkNotificationCategories()
+
+    const isRunning = input.status === 'ACTIVE'
+    const modeLabel = input.mode === 'wfh' ? 'WFH' : 'Office'
+    const startLabel = input.startedAt
+      ? new Date(input.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : ''
+    const elapsedText = formatWorkDuration(input.elapsedSeconds ?? 0)
+
+    await Notifications.scheduleNotificationAsync({
+      identifier: WORK_ACTIVE_NOTIFICATION_ID,
+      content: {
+        title: isRunning ? 'Work session running' : 'Work session paused',
+        body: isRunning
+          ? `${modeLabel}${startLabel ? ` · Started at ${startLabel}` : ''} · ${elapsedText}`
+          : `${modeLabel} paused · ${elapsedText} elapsed`,
+        sticky: isRunning,
+        autoDismiss: !isRunning,
+        categoryIdentifier: isRunning ? WORK_RUNNING_CATEGORY : WORK_PAUSED_CATEGORY,
+        data: { type: 'work-ongoing', status: input.status },
+        sound: false,
+        ...(Platform.OS === 'android'
+          ? { channelId: 'work-session-silent' }
+          : {}),
+      },
+      trigger: null,
+    })
+  } catch {
+    // Notification sync failures must never affect work session integrity
+  }
+}
+
+export async function clearActiveWorkNotification(): Promise<void> {
+  try {
+    await Notifications.dismissNotificationAsync(WORK_ACTIVE_NOTIFICATION_ID).catch(() => {})
+    await Notifications.cancelScheduledNotificationAsync(WORK_ACTIVE_NOTIFICATION_ID).catch(() => {})
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
+let inFlightNotificationActionKey: string | null = null
+let lastNotificationActionAt = 0
+
+/**
+ * Idempotent guard for notification action button taps so double taps or stale
+ * notifications cannot trigger duplicate transitions.
+ */
+export async function dispatchIdempotentNotificationAction(
+  actionId: string,
+  handler: (action: 'PAUSE' | 'RESUME' | 'FINISH') => Promise<void>
+): Promise<boolean> {
+  const normalized = actionId.trim().toUpperCase()
+  if (normalized !== 'PAUSE' && normalized !== 'RESUME' && normalized !== 'FINISH') {
+    return false
+  }
+  const now = Date.now()
+  if (inFlightNotificationActionKey === normalized || now - lastNotificationActionAt < 800) {
+    return false
+  }
+  inFlightNotificationActionKey = normalized
+  lastNotificationActionAt = now
+  try {
+    await handler(normalized)
+    return true
+  } finally {
+    inFlightNotificationActionKey = null
+  }
 }

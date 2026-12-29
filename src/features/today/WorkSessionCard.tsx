@@ -33,7 +33,17 @@ import { fastCache } from '@/utils/dataCache'
 import { addDays, todayYmd } from '@/utils/date'
 import { appEvents } from '@/utils/events'
 import { WidgetService } from '@/services/widget/WidgetService'
-import { cancelLongSessionReminder, formatWorkDuration, notifyWorkFinished, notifyWorkStarted, scheduleLongSessionReminder } from '@/services/workNotifications'
+import {
+  cancelLongSessionReminder,
+  clearActiveWorkNotification,
+  formatWorkDuration,
+  notifyWorkFinished,
+  notifyWorkStarted,
+  scheduleLongSessionReminder,
+  syncActiveWorkNotification,
+} from '@/services/workNotifications'
+import { HapticsService } from '@/shared/interaction/haptics'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
 import {
   invalidateWorkSessionCache,
   seedWorkSessionCache,
@@ -113,9 +123,30 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(false)
   const [showSessionDetails, setShowSessionDetails] = useState(false)
 
+  const { settings: interactionSettings } = useInteractionSettings()
+
   useEffect(() => {
     if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true)
   }, [])
+
+  // Keep screen awake only while viewing an active running timer if preference is enabled
+  useEffect(() => {
+    const active = interactionSettings.keepScreenAwakeOnTimer && session?.status === 'ACTIVE'
+    let cleanupTag: string | null = null
+    if (active) {
+      cleanupTag = 'tracker-work-timer'
+      void import('expo-keep-awake')
+        .then((mod) => mod.activateKeepAwakeAsync?.('tracker-work-timer'))
+        .catch(() => {})
+    }
+    return () => {
+      if (cleanupTag) {
+        void import('expo-keep-awake')
+          .then((mod) => mod.deactivateKeepAwake?.(cleanupTag!))
+          .catch(() => {})
+      }
+    }
+  }, [interactionSettings.keepScreenAwakeOnTimer, session?.status])
 
   useEffect(() => {
     if (date < today) setLoggingType('manual')
@@ -298,13 +329,21 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       startRequestIdRef.current = null
       setSession(res.session)
       setInTime('')
+      HapticsService.triggerAction('workStart')
       if (res.session.startedAt) void scheduleLongSessionReminder(res.session.startedAt, res.session.id, getStoredSessionSeconds(res.session))
+      void syncActiveWorkNotification({
+        status: 'ACTIVE',
+        mode: res.session.mode,
+        startedAt: res.session.startedAt,
+        elapsedSeconds: getStoredSessionSeconds(res.session),
+      })
       void notifyWorkStarted({ startedAt: res.session.startedAt ? new Date(res.session.startedAt) : new Date(), mode: res.session.mode, completedTodaySeconds: totalDaySeconds })
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      HapticsService.triggerAction('error')
       setError(err instanceof Error ? err.message : 'Failed to start timer')
     } finally {
       actionInFlightRef.current = false
@@ -372,13 +411,21 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setError(null)
     try {
       const res = await trackerApi.pauseWorkSession(session.id, session.version)
+      HapticsService.triggerAction('workPause')
       void cancelLongSessionReminder()
+      void syncActiveWorkNotification({
+        status: 'PAUSED',
+        mode: res.session.mode,
+        startedAt: res.session.startedAt,
+        elapsedSeconds: getStoredSessionSeconds(res.session),
+      })
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      HapticsService.triggerAction('error')
       await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to pause session')
     } finally {
@@ -392,13 +439,21 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setError(null)
     try {
       const res = await trackerApi.resumeWorkSession(session.id, session.version)
+      HapticsService.triggerAction('workStart')
       if (res.session.startedAt) void scheduleLongSessionReminder(res.session.startedAt, res.session.id, getStoredSessionSeconds(res.session))
+      void syncActiveWorkNotification({
+        status: 'ACTIVE',
+        mode: res.session.mode,
+        startedAt: res.session.startedAt,
+        elapsedSeconds: getStoredSessionSeconds(res.session),
+      })
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
     } catch (err) {
+      HapticsService.triggerAction('error')
       await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to resume session')
     } finally {
@@ -428,15 +483,18 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setSessionsForDate((current) => current.map((item) => item.id === session.id ? optimisticSession : item))
     try {
       const res = await trackerApi.finishWorkSession(session.id, session.version, finishedAt)
+      HapticsService.triggerAction('workFinish')
       setSession(res.session)
       setSessionsForDate((current) => current.map((item) => item.id === res.session.id ? res.session : item))
       void cancelLongSessionReminder()
+      void clearActiveWorkNotification()
       void notifyWorkFinished({ sessionSeconds: finalElapsed, completedTodaySeconds: Math.max(0, totalDaySeconds - getStoredSessionSeconds(previousSession) + finalElapsed) })
       invalidateWorkSessionCache()
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
       void loadData(true)
     } catch (err) {
+      HapticsService.triggerAction('error')
       setSession(previousSession)
       setSessionsForDate((current) => current.map((item) => item.id === previousSession.id ? previousSession : item))
       await loadData(true)

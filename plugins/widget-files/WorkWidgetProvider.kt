@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
@@ -292,6 +293,48 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 notifyAllWidgets(context)
                 SyncOutcome.NETWORK_ERROR
             }
+        }
+
+        fun readWorkStatusSummary(context: Context): Triple<String, String?, Long?> {
+            val authPrefs = context.getSharedPreferences("TrackerWidgetAuth", Context.MODE_PRIVATE)
+            val apiUrl = authPrefs.getString("api_url", null)?.trimEnd('/')
+            val token = authPrefs.getString("auth_token", null)
+            if (apiUrl.isNullOrEmpty() || token.isNullOrEmpty()) {
+                return Triple("UNAUTHENTICATED", null, null)
+            }
+            val prefs = context.getSharedPreferences(PREF_STORAGE, Context.MODE_PRIVATE)
+            val snapshotJsonStr = prefs.getString(KEY_SNAPSHOT, null) ?: return Triple("IDLE", null, null)
+            return try {
+                val snapshot = JSONObject(snapshotJsonStr)
+                val snapshotDate = snapshot.optString("date", "")
+                val isStaleDay = snapshotDate.isNotEmpty() && snapshotDate != localTodayStr()
+                val work = snapshot.optJSONObject("work") ?: return Triple("IDLE", null, null)
+                val rawStatus = work.optString("status", if (work.optBoolean("isActive", false)) "ACTIVE" else "IDLE")
+                val status = if (isStaleDay && rawStatus != "ACTIVE" && rawStatus != "PAUSED") "IDLE" else rawStatus
+                val sessionId = work.optString("activeSessionId", "").takeIf { it.isNotEmpty() }
+                val version = work.optLong("activeSessionVersion", -1L).takeIf { it > 0L }
+                Triple(status, sessionId, version)
+            } catch (_: Exception) {
+                Triple("IDLE", null, null)
+            }
+        }
+
+        fun performWorkAction(
+            context: Context,
+            action: String,
+            sessionIdExtra: String? = null,
+            sessionVersionExtra: Long? = null,
+            actionAtEpochMs: Long = System.currentTimeMillis(),
+            timeZoneId: String = TimeZone.getDefault().id
+        ) {
+            handleWorkActionInBackground(
+                context,
+                action,
+                sessionIdExtra,
+                sessionVersionExtra,
+                actionAtEpochMs,
+                timeZoneId
+            )
         }
 
         private fun handleWorkActionInBackground(
@@ -687,6 +730,9 @@ class WorkWidgetProvider : AppWidgetProvider() {
             val appWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
             for (appWidgetId in appWidgetIds) {
                 updateAppWidget(context, appWidgetManager, appWidgetId)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                TrackerWorkTileService.requestTileSync(context)
             }
         }
     }

@@ -191,7 +191,7 @@ export function NotesScreen() {
   const formChars = countChars(formContent)
 
   return (
-    <Screen onRefresh={() => void loadNotes(true)} refreshing={refreshing}>
+    <Screen scrollToTopRoute="notes" onRefresh={() => void loadNotes(true)} refreshing={refreshing}>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerRow}>
