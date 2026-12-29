@@ -25,17 +25,17 @@ async function ensurePermission(): Promise<boolean> {
       if (Platform.OS === 'android') {
         await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
           name: 'Work session updates',
-          importance: Notifications.AndroidImportance.DEFAULT,
+          importance: 3,
           vibrationPattern: [0, 180],
           lightColor: '#E94B9B',
         })
       }
       const current = await Notifications.getPermissionsAsync()
-      if (current.granted || current.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL) {
+      if (current.granted) {
         return true
       }
       const requested = await Notifications.requestPermissionsAsync()
-      return requested.granted || requested.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
+      return requested.granted
     } catch {
       return false
     } finally {
