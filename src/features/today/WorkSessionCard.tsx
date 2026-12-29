@@ -1303,7 +1303,11 @@ function createStyles(colors: ThemeColors) {
   },
   completedActionRow: {
     marginTop: spacing.xs,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    width: '100%',
   },
   clearPresenceBtn: {
     paddingHorizontal: spacing.md,
