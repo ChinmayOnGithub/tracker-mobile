@@ -70,7 +70,7 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
   }
   foregroundSoundEnabled = preferences.sound === 'default'
   return preferences
-}}
+}
 
 export async function saveNotificationPreferences(
   patch: Partial<NotificationPreferences>
