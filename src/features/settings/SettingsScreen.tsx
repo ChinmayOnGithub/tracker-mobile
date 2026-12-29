@@ -42,6 +42,7 @@ import { SettingsSyncQueue, type SettingsSaveState } from './state/SettingsSyncQ
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
   getNotificationPreferences,
+  requestNotificationPermission,
   saveNotificationPreferences,
   sendTestNotification,
   type NotificationPreferences,
@@ -170,6 +171,15 @@ export function SettingsScreen() {
 
   const updateNotificationPreferences = async (patch: Partial<NotificationPreferences>) => {
     const next = { ...notificationPreferences, ...patch }
+    const enablingNotification = Object.entries(patch).some(([key, value]) =>
+      ['workStarted', 'workFinished', 'longSessionReminder', 'dailyWorkReminder'].includes(key) && value === true
+    )
+    if (enablingNotification) {
+      const granted = await requestNotificationPermission(next.sound)
+      if (!granted) {
+        Alert.alert('Notification permission needed', 'Allow notifications for Tracker in Android Settings to receive these alerts.')
+      }
+    }
     setNotificationPreferences(next)
     try {
       const saved = await saveNotificationPreferences(patch)
