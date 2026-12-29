@@ -4,6 +4,7 @@ import { Platform } from 'react-native'
 
 const DAILY_REMINDER_ID_KEY = 'tracker.notifications.dailyReminderId'
 const LONG_SESSION_ID_KEY = 'tracker.notifications.longSessionId'
+const LONG_SESSION_META_KEY = 'tracker.notifications.longSessionMeta'
 
 export type NotificationSound = 'default' | 'silent'
 
@@ -79,7 +80,19 @@ export async function saveNotificationPreferences(
       SecureStore.setItemAsync(preferenceKeys[key], String(next[key]))
     )
   )
-  if (!next.longSessionReminder) await cancelLongSessionReminder()
+  if (!next.longSessionReminder) {
+    await cancelLongSessionReminder()
+  } else if (patch.sound !== undefined || patch.longSessionReminderHours !== undefined) {
+    const metadata = await SecureStore.getItemAsync(LONG_SESSION_META_KEY)
+    if (metadata) {
+      try {
+        const active = JSON.parse(metadata) as { startedAt: string; sessionId: string; elapsedSeconds: number }
+        await scheduleLongSessionReminder(active.startedAt, active.sessionId, active.elapsedSeconds)
+      } catch {
+        await cancelLongSessionReminder()
+      }
+    }
+  }
   await scheduleDailyWorkReminder(next.dailyWorkReminder, next.dailyReminderTime)
   return next
 }
@@ -193,6 +206,7 @@ export async function scheduleLongSessionReminder(startedAt: string, sessionId: 
       },
     })
     await SecureStore.setItemAsync(LONG_SESSION_ID_KEY, id)
+    await SecureStore.setItemAsync(LONG_SESSION_META_KEY, JSON.stringify({ startedAt, sessionId, elapsedSeconds }))
   } catch {
     // Reminder scheduling is best-effort and must not block session actions.
   }
@@ -203,6 +217,7 @@ export async function cancelLongSessionReminder() {
     const id = await SecureStore.getItemAsync(LONG_SESSION_ID_KEY)
     if (id) await Notifications.cancelScheduledNotificationAsync(id)
     await SecureStore.deleteItemAsync(LONG_SESSION_ID_KEY)
+    await SecureStore.deleteItemAsync(LONG_SESSION_META_KEY)
   } catch {
     // Notification cleanup must never block a work-session mutation.
   }
