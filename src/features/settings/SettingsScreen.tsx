@@ -180,8 +180,8 @@ export function SettingsScreen() {
   const handleTestNotification = async () => {
     setSendingTestNotification(true)
     try {
-      await sendTestNotification()
-      Alert.alert('Test notification sent', 'Check your notification shade. If it does not appear, check Tracker notification permission in Android Settings.')
+      const sent = await sendTestNotification()
+      Alert.alert(sent ? 'Test notification sent' : 'Notifications are blocked', sent ? 'Check your notification shade.' : 'Allow Tracker notifications in Android Settings, then try again.')
     } finally {
       setSendingTestNotification(false)
     }
