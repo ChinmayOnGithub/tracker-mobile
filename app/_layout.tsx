@@ -6,6 +6,7 @@ import { AuthProvider } from '@/auth/AuthProvider'
 import { EntitlementProvider } from '@/auth/EntitlementProvider'
 import { ThemeProvider, useTheme } from '@/theme/ThemeContext'
 import { migrateDatabase } from '@/db/migrations'
+import { NetworkStatusProvider } from '@/components/NetworkStatusProvider'
 
 function ThemedStatusBar() {
   const { isDark } = useTheme()
@@ -20,7 +21,9 @@ export default function RootLayout() {
         <SQLiteProvider databaseName="tracker.db" onInit={migrateDatabase}>
           <AuthProvider>
             <EntitlementProvider>
-              <Stack screenOptions={{ headerShown: false }} />
+              <NetworkStatusProvider>
+                <Stack screenOptions={{ headerShown: false }} />
+              </NetworkStatusProvider>
             </EntitlementProvider>
           </AuthProvider>
         </SQLiteProvider>
