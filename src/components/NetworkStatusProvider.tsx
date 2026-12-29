@@ -59,9 +59,16 @@ export function NetworkStatusProvider({ children }: PropsWithChildren) {
     const timeout = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
 
     try {
-      // A lightweight HEAD request checks reachability without downloading data.
-      // Any HTTP response (including 404/401) proves the server is reachable.
-      await fetch(config.apiUrl, { method: 'HEAD', signal: controller.signal })
+      // Use the same explicit health endpoint as web. A successful HTTP response
+      // proves the Tracker API is reachable without depending on root-route behavior.
+      await fetch(`${config.apiUrl}/api/sync/health?probe=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+        signal: controller.signal,
+      }).then((response) => {
+        if (!response.ok) throw new Error(`Health check failed: ${response.status}`)
+      })
       markOnline()
     } catch {
       // Do not let a stale probe override a successful API request that finished
