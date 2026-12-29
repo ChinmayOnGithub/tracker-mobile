@@ -47,6 +47,23 @@ function deviceTimeZone(): string {
 type SessionExpiredCallback = () => void
 
 const sessionListeners: Set<SessionExpiredCallback> = new Set()
+type NetworkStatusListener = (online: boolean) => void
+const networkStatusListeners: Set<NetworkStatusListener> = new Set()
+
+export function subscribeNetworkStatus(listener: NetworkStatusListener): () => void {
+  networkStatusListeners.add(listener)
+  return () => networkStatusListeners.delete(listener)
+}
+
+function notifyNetworkStatus(online: boolean): void {
+  networkStatusListeners.forEach((listener) => {
+    try {
+      listener(online)
+    } catch {
+      // A status observer must never break an API request.
+    }
+  })
+}
 
 export async function getToken(): Promise<string | null> {
   try {
@@ -140,6 +157,9 @@ async function performFetchUnshared<T>(
       )
 
       clearTimeout(timer)
+      // Any HTTP response means the device can reach the Tracker server,
+      // even when the response itself reports an application error.
+      notifyNetworkStatus(true)
 
       let payload: ApiEnvelope<T>
       try {
@@ -207,6 +227,7 @@ async function performFetchUnshared<T>(
         (err.name === 'AbortError' || err.message.includes('aborted'))
 
       if (isAbort) {
+        notifyNetworkStatus(false)
         throw new ApiError('Request timed out', 'TIMEOUT')
       }
 
@@ -216,10 +237,12 @@ async function performFetchUnshared<T>(
         continue
       }
 
+      notifyNetworkStatus(false)
       throw new ApiError('Unable to connect to Tracker server', 'NETWORK_UNAVAILABLE')
     }
   }
 
+  notifyNetworkStatus(false)
   throw new ApiError('Unable to connect to Tracker server', 'NETWORK_UNAVAILABLE')
 }
 
