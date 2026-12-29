@@ -59,7 +59,7 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
   )
   const stored = Object.fromEntries(entries) as Partial<Record<keyof NotificationPreferences, string | null>>
   const time = stored.dailyReminderTime
-  return {
+  const preferences: NotificationPreferences = {
     workStarted: stored.workStarted == null ? DEFAULT_NOTIFICATION_PREFERENCES.workStarted : stored.workStarted === 'true',
     workFinished: stored.workFinished == null ? DEFAULT_NOTIFICATION_PREFERENCES.workFinished : stored.workFinished === 'true',
     longSessionReminder: stored.longSessionReminder == null ? DEFAULT_NOTIFICATION_PREFERENCES.longSessionReminder : stored.longSessionReminder === 'true',
@@ -68,7 +68,9 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
     dailyReminderTime: time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : DEFAULT_NOTIFICATION_PREFERENCES.dailyReminderTime,
     sound: stored.sound === 'silent' ? 'silent' : 'default',
   }
-}
+  foregroundSoundEnabled = preferences.sound === 'default'
+  return preferences
+}}
 
 export async function saveNotificationPreferences(
   patch: Partial<NotificationPreferences>
