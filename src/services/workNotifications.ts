@@ -60,7 +60,7 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
     workFinished: stored.workFinished == null ? DEFAULT_NOTIFICATION_PREFERENCES.workFinished : stored.workFinished === 'true',
     longSessionReminder: stored.longSessionReminder == null ? DEFAULT_NOTIFICATION_PREFERENCES.longSessionReminder : stored.longSessionReminder === 'true',
     dailyWorkReminder: stored.dailyWorkReminder == null ? DEFAULT_NOTIFICATION_PREFERENCES.dailyWorkReminder : stored.dailyWorkReminder === 'true',
-    dailyReminderTime: time && /^([01]\\d|2[0-3]):[0-5]\\d$/.test(time) ? time : DEFAULT_NOTIFICATION_PREFERENCES.dailyReminderTime,
+    dailyReminderTime: time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : DEFAULT_NOTIFICATION_PREFERENCES.dailyReminderTime,
     sound: stored.sound === 'silent' ? 'silent' : 'default',
   }
 }
