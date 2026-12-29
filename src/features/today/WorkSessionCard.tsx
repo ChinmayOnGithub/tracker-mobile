@@ -3,6 +3,9 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  LayoutAnimation,
+  Platform,
+  UIManager,
   Pressable,
   StyleSheet,
   Text,
@@ -82,6 +85,11 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [outTime, setOutTime] = useState<string>('')
   const [manualHours, setManualHours] = useState<string>('8.00')
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
+  const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(false)
+
+  useEffect(() => {
+    if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true)
+  }, [])
 
   const applyResponse = useCallback(
     (res: WorkSessionResponse, targetDate: string) => {
@@ -403,6 +411,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }
 
   const handleEditSession = (target: WorkSession) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+    setAdvancedOptionsOpen(true)
     setEditingSessionId(target.id)
     setWorkMode(target.mode)
     setInTime(target.inTime ?? '')
@@ -626,7 +636,18 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     )
   }
   const weeklyGoal = weekData?.weeklyGoal ?? 40
-  const completedBarWidth = weeklyGoal > 0 ? Math.min(100, (weeklyOfficeHours / weeklyGoal) * 100) : 0
+  const activeWeeklySession = weekData?.activeSession
+  const currentOfficeHours = activeWeeklySession
+    && (activeWeeklySession.status === 'ACTIVE' || activeWeeklySession.status === 'PAUSED')
+    && activeWeeklySession.mode === 'office'
+    && weekDays.includes(activeWeeklySession.date)
+      ? (getStoredSessionSeconds(activeWeeklySession) + (activeWeeklySession.status === 'ACTIVE' ? tickDeltaSec : 0)) / 3600
+      : 0
+  const completedOfficeHours = Math.max(0, weeklyOfficeHours - currentOfficeHours)
+  const completedBarWidth = weeklyGoal > 0 ? Math.min(100, (completedOfficeHours / weeklyGoal) * 100) : 0
+  const currentBarWidth = weeklyGoal > 0
+    ? Math.min(Math.max(0, 100 - completedBarWidth), (currentOfficeHours / weeklyGoal) * 100)
+    : 0
   const isGoalMet = weeklyOfficeHours >= weeklyGoal
   const weekAnomalies = detectWorkAnomalies(weekData?.weekSessions ?? [], weekData?.activeSession, tickDeltaSec)
 
@@ -665,13 +686,6 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             </Pressable>
           ) : null}
 
-          <Pressable
-            accessibilityLabel="View full work analytics and history"
-            onPress={() => router.push('/work')}
-            style={styles.analyticsIconBtn}
-          >
-            <TrackerIcon name="bar-chart-2" size="xs" color={colors.textMuted} />
-          </Pressable>
         </View>
       </View>
 
@@ -982,179 +996,117 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         )}
       </View>
 
-      {/* Detailed Controls Visible By Default (when idle or completed) */}
+      {/* Primary controls stay visible; location and time inputs live in the advanced drawer. */}
       {(!session || !isRunning && !isPaused) && (
         <View style={styles.setupContainer}>
           <Text style={styles.controlsHeader}>
             {editingSessionId ? 'Edit Work Session' : isCompleted ? 'Log Additional Session / Hours' : 'Start or Log Work'}
           </Text>
-
-          {/* Mode Switch: Timer vs Manual */}
-          {!editingSessionId && <View style={styles.segmentedControl}>
-            <Pressable
-              onPress={() => setLoggingType('timer')}
-              style={[
-                styles.segmentTab,
-                loggingType === 'timer' && styles.segmentTabActive,
-              ]}
-            >
-              <TrackerIcon
-                name="clock"
-                size={12}
-                color={loggingType === 'timer' ? colors.primary : colors.textMuted}
-              />
-              <Text
-                style={[
-                  styles.segmentText,
-                  loggingType === 'timer' && styles.segmentTextActive,
-                ]}
-              >
-                Live Timer
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setLoggingType('manual')}
-              style={[
-                styles.segmentTab,
-                loggingType === 'manual' && styles.segmentTabActive,
-              ]}
-            >
-              <TrackerIcon
-                name="pen-tool"
-                size={12}
-                color={loggingType === 'manual' ? colors.primary : colors.textMuted}
-              />
-              <Text
-                style={[
-                  styles.segmentText,
-                  loggingType === 'manual' && styles.segmentTextActive,
-                ]}
-              >
-                Manual Log
-              </Text>
-            </Pressable>
-          </View>}
-
-          {/* Location Toggle: Office vs WFH */}
-          <View style={styles.locationRow}>
-            <Text style={styles.label}>Work Location:</Text>
-            <View style={styles.locationPills}>
-              <Pressable
-                onPress={() => setWorkMode('office')}
-                style={[
-                  styles.locationPill,
-                  workMode === 'office' && styles.locationPillActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.locationPillText,
-                    workMode === 'office' && styles.locationPillTextActive,
-                  ]}
-                >
-                  Office
-                </Text>
+          {!editingSessionId && (
+            <View style={styles.segmentedControl}>
+              <Pressable onPress={() => setLoggingType('timer')} style={[styles.segmentTab, loggingType === 'timer' && styles.segmentTabActive]}>
+                <TrackerIcon name="clock" size={12} color={loggingType === 'timer' ? colors.primary : colors.textMuted} />
+                <Text style={[styles.segmentText, loggingType === 'timer' && styles.segmentTextActive]}>Live Timer</Text>
               </Pressable>
               <Pressable
-                onPress={() => setWorkMode('wfh')}
-                style={[
-                  styles.locationPill,
-                  workMode === 'wfh' && styles.locationPillActive,
-                ]}
+                onPress={() => {
+                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+                  setLoggingType('manual')
+                  setAdvancedOptionsOpen(true)
+                }}
+                style={[styles.segmentTab, loggingType === 'manual' && styles.segmentTabActive]}
               >
-                <Text
-                  style={[
-                    styles.locationPillText,
-                    workMode === 'wfh' && styles.locationPillTextActive,
-                  ]}
-                >
-                  WFH
-                </Text>
+                <TrackerIcon name="pen-tool" size={12} color={loggingType === 'manual' ? colors.primary : colors.textMuted} />
+                <Text style={[styles.segmentText, loggingType === 'manual' && styles.segmentTextActive]}>Manual Log</Text>
               </Pressable>
             </View>
-          </View>
-
-          {/* Controls body */}
-          {editingSessionId ? (
-            <View style={styles.manualInputs}>
-              {sessionsForDate.find((item) => item.id === editingSessionId)?.loggingMode === 'timer' ? (
-                <>
+          )}
+          {!editingSessionId && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: advancedOptionsOpen }}
+              onPress={() => {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+                setAdvancedOptionsOpen(open => !open)
+              }}
+              style={styles.advancedToggle}
+            >
+              <View style={styles.advancedToggleLabel}>
+                <TrackerIcon name="settings" size={16} color={colors.textMuted} />
+                <Text style={styles.advancedToggleText}>Advanced options</Text>
+              </View>
+              <Text style={[styles.advancedChevron, advancedOptionsOpen && styles.advancedChevronOpen]}>⌄</Text>
+            </Pressable>
+          )}
+          {(advancedOptionsOpen || !!editingSessionId) && (
+            <View style={styles.advancedContent}>
+              <View style={styles.locationRow}>
+                <Text style={styles.label}>Work Location:</Text>
+                <View style={styles.locationPills}>
+                  <Pressable onPress={() => setWorkMode('office')} style={[styles.locationPill, workMode === 'office' && styles.locationPillActive]}>
+                    <Text style={[styles.locationPillText, workMode === 'office' && styles.locationPillTextActive]}>Office</Text>
+                  </Pressable>
+                  <Pressable onPress={() => setWorkMode('wfh')} style={[styles.locationPill, workMode === 'wfh' && styles.locationPillActive]}>
+                    <Text style={[styles.locationPillText, workMode === 'wfh' && styles.locationPillTextActive]}>WFH</Text>
+                  </Pressable>
+                </View>
+              </View>
+              {editingSessionId ? (
+                <View style={styles.manualInputs}>
+                  {sessionsForDate.find(item => item.id === editingSessionId)?.loggingMode === 'timer' ? (
+                    <>
+                      <View style={styles.inputRow}>
+                        <Text style={styles.label}>In time (HH:mm):</Text>
+                        <TextInput keyboardType="numbers-and-punctuation" placeholder="09:00" value={inTime} onChangeText={setInTime} maxLength={5} style={styles.timeInput} />
+                      </View>
+                      <View style={styles.inputRow}>
+                        <Text style={styles.label}>Out time (HH:mm):</Text>
+                        <TextInput keyboardType="numbers-and-punctuation" placeholder="18:00" value={outTime} onChangeText={setOutTime} maxLength={5} style={styles.timeInput} />
+                      </View>
+                    </>
+                  ) : (
+                    <View style={styles.inputRow}>
+                      <Text style={styles.label}>Hours worked (2 decimal):</Text>
+                      <TextInput keyboardType="numeric" value={manualHours} onChangeText={setManualHours} maxLength={5} style={styles.timeInput} />
+                    </View>
+                  )}
+                  <Button disabled={actionLoading} label={actionLoading ? 'Saving...' : 'Save Changes'} onPress={handleSaveSessionEdit} size="sm" variant="primary" style={styles.fullBtn} />
+                  <Button disabled={actionLoading} label="Cancel" onPress={() => setEditingSessionId(null)} size="sm" variant="outline" style={styles.fullBtn} />
+                </View>
+              ) : loggingType === 'timer' ? (
+                <View style={styles.timerInputs}>
                   <View style={styles.inputRow}>
-                    <Text style={styles.label}>In time (HH:mm):</Text>
-                    <TextInput keyboardType="numbers-and-punctuation" placeholder="09:00" value={inTime} onChangeText={setInTime} maxLength={5} style={styles.timeInput} />
+                    <Text style={styles.label}>Start Time (optional):</Text>
+                    <TextInput placeholder="HH:mm (e.g. 09:30)" placeholderTextColor={colors.textMuted} value={inTime} onChangeText={setInTime} maxLength={5} style={styles.timeInput} />
                   </View>
-                  <View style={styles.inputRow}>
-                    <Text style={styles.label}>Out time (HH:mm):</Text>
-                    <TextInput keyboardType="numbers-and-punctuation" placeholder="18:00" value={outTime} onChangeText={setOutTime} maxLength={5} style={styles.timeInput} />
-                  </View>
-                </>
+                </View>
               ) : (
-                <View style={styles.inputRow}>
-                  <Text style={styles.label}>Hours worked (2 decimal):</Text>
-                  <TextInput keyboardType="numeric" value={manualHours} onChangeText={setManualHours} maxLength={5} style={styles.timeInput} />
+                <View style={styles.manualInputs}>
+                  <View style={styles.inputRow}>
+                    <Text style={styles.label}>Hours worked (2 decimal):</Text>
+                    <TextInput keyboardType="numeric" placeholder="8.00" placeholderTextColor={colors.textMuted} value={manualHours} onChangeText={setManualHours} maxLength={5} style={styles.timeInput} />
+                  </View>
+                  <View style={styles.presetRow}>
+                    {['4.00', '6.00', '8.00', '9.00'].map(h => (
+                      <Pressable key={h} onPress={() => setManualHours(h)} style={styles.presetChip}>
+                        <Text style={styles.presetText}>{h}h</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <Button disabled={actionLoading} label={actionLoading ? 'Logging...' : `Log ${manualHours}h (${workMode.toUpperCase()})`} onPress={handleLogManual} size="sm" variant="primary" style={styles.fullBtn} />
                 </View>
               )}
-              <Button disabled={actionLoading} label={actionLoading ? 'Saving...' : 'Save Changes'} onPress={handleSaveSessionEdit} size="sm" variant="primary" style={styles.fullBtn} />
-              <Button disabled={actionLoading} label="Cancel" onPress={() => setEditingSessionId(null)} size="sm" variant="outline" style={styles.fullBtn} />
             </View>
-          ) : loggingType === 'timer' ? (
-            <View style={styles.timerInputs}>
-              <View style={styles.inputRow}>
-                <Text style={styles.label}>Start Time (optional):</Text>
-                <TextInput
-                  placeholder="HH:mm (e.g. 09:30)"
-                  placeholderTextColor={colors.textMuted}
-                  value={inTime}
-                  onChangeText={setInTime}
-                  maxLength={5}
-                  style={styles.timeInput}
-                />
-              </View>
-              <Button
-                disabled={actionLoading}
-                label={actionLoading ? 'Starting...' : `Start ${workMode.toUpperCase()} Timer`}
-                onPress={handleStartTimer}
-                size="sm"
-                variant="primary"
-                style={styles.fullBtn}
-              />
-            </View>
-          ) : (
-            <View style={styles.manualInputs}>
-              <View style={styles.inputRow}>
-                <Text style={styles.label}>Hours worked (2 decimal):</Text>
-                <TextInput
-                  keyboardType="numeric"
-                  placeholder="8.00"
-                  placeholderTextColor={colors.textMuted}
-                  value={manualHours}
-                  onChangeText={setManualHours}
-                  maxLength={5}
-                  style={styles.timeInput}
-                />
-              </View>
-              {/* Presets */}
-              <View style={styles.presetRow}>
-                {['4.00', '6.00', '8.00', '9.00'].map((h) => (
-                  <Pressable
-                    key={h}
-                    onPress={() => setManualHours(h)}
-                    style={styles.presetChip}
-                  >
-                    <Text style={styles.presetText}>{h}h</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <Button
-                disabled={actionLoading}
-                label={actionLoading ? 'Logging...' : `Log ${manualHours}h (${workMode.toUpperCase()})`}
-                onPress={handleLogManual}
-                size="sm"
-                variant="primary"
-                style={styles.fullBtn}
-              />
-            </View>
+          )}
+          {!editingSessionId && loggingType === 'timer' && (
+            <Button
+              disabled={actionLoading}
+              label={actionLoading ? 'Starting...' : `Start ${workMode.toUpperCase()} Timer`}
+              onPress={handleStartTimer}
+              size="sm"
+              variant="primary"
+              style={styles.fullBtn}
+            />
           )}
         </View>
       )}
@@ -1169,12 +1121,26 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         </View>
 
         <View style={styles.progressBarTrack}>
-          <View
-            style={[
-              styles.progressBarFill,
-              { width: `${completedBarWidth}%` },
-            ]}
-          />
+          <View style={[styles.progressBarFill, { width: `${completedBarWidth}%` }]}>
+            {Array.from({ length: 24 }, (_, index) => <View key={`done-${index}`} style={[styles.progressStripe, { left: index * 14 }]} />)}
+          </View>
+          {currentOfficeHours > 0 && (
+            <View style={[styles.progressBarCurrentFill, { left: `${completedBarWidth}%`, width: `${currentBarWidth}%` }]}>
+              {Array.from({ length: 24 }, (_, index) => <View key={`ongoing-${index}`} style={[styles.progressStripe, { left: index * 14 }]} />)}
+            </View>
+          )}
+        </View>
+        <View style={styles.progressLegend}>
+          <View style={styles.progressLegendItem}>
+            <View style={[styles.progressLegendDot, { backgroundColor: colors.success }]} />
+            <Text style={styles.weeklyStatusText}>Completed</Text>
+          </View>
+          {currentOfficeHours > 0 && (
+            <View style={styles.progressLegendItem}>
+              <View style={[styles.progressLegendDot, { backgroundColor: colors.primary }]} />
+              <Text style={styles.weeklyStatusText}>Ongoing session</Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.weeklyFooter}>
@@ -1498,13 +1464,13 @@ function createStyles(colors: ThemeColors) {
   },
   idleDisplayBox: {
     alignItems: 'center',
-    paddingVertical: spacing.sm,
-    gap: 2,
+    paddingVertical: spacing.md,
+    gap: 4,
   },
   idleDigits: {
-    fontSize: 30,
+    fontSize: 38,
     fontWeight: '800',
-    color: colors.textMuted,
+    color: colors.primary,
     fontVariant: ['tabular-nums'],
   },
   idleLabel: {
@@ -1526,6 +1492,41 @@ function createStyles(colors: ThemeColors) {
     borderTopWidth: 1,
     borderTopColor: colors.borderMuted,
     paddingTop: spacing.sm,
+  },
+  advancedToggle: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.borderMuted,
+  },
+  advancedToggleLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  advancedToggleText: {
+    fontSize: typography.sm.fontSize,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  advancedChevron: {
+    fontSize: 24,
+    lineHeight: 24,
+    color: colors.textMuted,
+  },
+  advancedChevronOpen: {
+    transform: [{ rotate: '180deg' }],
+  },
+  advancedContent: {
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xs,
   },
   controlsHeader: {
     fontSize: 11,
@@ -1665,8 +1666,8 @@ function createStyles(colors: ThemeColors) {
     fontVariant: ['tabular-nums'],
   },
   progressBarTrack: {
-    height: 8,
-    borderRadius: 4,
+    height: 14,
+    borderRadius: 7,
     backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
     borderColor: colors.borderMuted,
@@ -1675,6 +1676,38 @@ function createStyles(colors: ThemeColors) {
   progressBarFill: {
     height: '100%',
     backgroundColor: colors.success,
+    borderRadius: 7,
+    overflow: 'hidden',
+  },
+  progressBarCurrentFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    backgroundColor: colors.primary,
+    borderRadius: 7,
+    overflow: 'hidden',
+  },
+  progressStripe: {
+    position: 'absolute',
+    top: -8,
+    width: 6,
+    height: 30,
+    backgroundColor: 'rgba(255,255,255,0.24)',
+    transform: [{ rotate: '35deg' }],
+  },
+  progressLegend: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  progressLegendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  progressLegendDot: {
+    width: 7,
+    height: 7,
     borderRadius: 4,
   },
   weeklyFooter: {
