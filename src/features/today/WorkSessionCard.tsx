@@ -117,6 +117,10 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }, [])
 
   useEffect(() => {
+    if (date < today) setLoggingType('manual')
+  }, [date, today])
+
+  useEffect(() => {
     let mounted = true
     trackerApi.getSettings().then(({ settings }) => {
       if (mounted) setTimeFormat(settings.appearance.timeFormat === '12h' ? '12h' : '24h')
@@ -973,7 +977,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
             <Text style={styles.completedDetails}>
               {sessionsForDate.length > 1
                 ? `${sessionsForDate.length} sessions recorded for ${date}`
-                : `Recorded for ${date} • ${session?.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked'}`}
+                : `Recorded for ${date}${session?.inTime || session?.startedAt ? ' • ' + from24hClock(session.inTime || (session.startedAt ? new Date(session.startedAt).toTimeString().slice(0, 5) : ''), timeFormat) + ' – ' + from24hClock(session.outTime || (session.endedAt ? new Date(session.endedAt).toTimeString().slice(0, 5) : ''), timeFormat) : ' • ' + (session?.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked')}`}
             </Text>
 
             {sessionsForDate.length > 1 ? (
@@ -994,8 +998,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                     }}
                   >
                     <Text style={[styles.completedDetails, { textAlign: 'left' }]}>
-                      {item.mode.toUpperCase()} • {item.loggingMode === 'manual' ? 'Manual' : 'Timer'} •{' '}
-                      {formatHoursTwoDecimals(getStoredSessionSeconds(item) / 3600)}
+                      {item.mode.toUpperCase()} • {formatHoursTwoDecimals(getStoredSessionSeconds(item) / 3600)}
                     </Text>
                     <Pressable
                       accessibilityLabel={`Edit ${item.mode} session`}
