@@ -16,25 +16,33 @@ Notifications.setNotificationHandler({
   }),
 })
 
+let permissionRequest: Promise<boolean> | null = null
+
 async function ensurePermission(): Promise<boolean> {
-  try {
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-        name: 'Work session updates',
-        importance: Notifications.AndroidImportance.DEFAULT,
-        vibrationPattern: [0, 180],
-        lightColor: '#E94B9B',
-      })
+  if (permissionRequest) return permissionRequest
+  permissionRequest = (async () => {
+    try {
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+          name: 'Work session updates',
+          importance: Notifications.AndroidImportance.DEFAULT,
+          vibrationPattern: [0, 180],
+          lightColor: '#E94B9B',
+        })
+      }
+      const current = await Notifications.getPermissionsAsync()
+      if (current.granted || current.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL) {
+        return true
+      }
+      const requested = await Notifications.requestPermissionsAsync()
+      return requested.granted || requested.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
+    } catch {
+      return false
+    } finally {
+      permissionRequest = null
     }
-    const current = await Notifications.getPermissionsAsync()
-    if (current.granted || current.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL) {
-      return true
-    }
-    const requested = await Notifications.requestPermissionsAsync()
-    return requested.granted || requested.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL
-  } catch {
-    return false
-  }
+  })()
+  return permissionRequest
 }
 
 async function send(title: string, body: string, data?: Record<string, string>) {
