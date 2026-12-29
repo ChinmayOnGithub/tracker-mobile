@@ -625,7 +625,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         <View style={styles.headerRow}>
           <View style={styles.titleGroup}>
             <TrackerIcon name="briefcase" size="sm" color={colors.primary} />
-            <Text style={styles.title}>Work Hours Tracker</Text>
+            <Text style={styles.title}>Work Hours</Text>
           </View>
         </View>
         <View style={styles.loaderBox}>
@@ -657,7 +657,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       <View style={styles.headerRow}>
         <View style={styles.titleGroup}>
           <TrackerIcon name="briefcase" size="sm" color={colors.primary} />
-          <Text style={styles.title}>Work Hours Tracker</Text>
+          <Text style={styles.title}>Work Hours</Text>
         </View>
 
         <View style={styles.headerActions}>
@@ -1122,7 +1122,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
         <View style={styles.progressBarTrack}>
           <View style={[styles.progressBarFill, { width: `${completedBarWidth}%` }]}>
-            {Array.from({ length: 24 }, (_, index) => <View key={`done-${index}`} style={[styles.progressStripe, { left: index * 14 }]} />)}
+            {Array.from({ length: 40 }, (_, index) => <View key={`done-${index}`} style={[styles.progressStripe, { left: index * 14 }]} />)}
           </View>
           {currentOfficeHours > 0 && (
             <View style={[styles.progressBarCurrentFill, { left: `${completedBarWidth}%`, width: `${currentBarWidth}%` }]}>
@@ -1219,13 +1219,6 @@ function createStyles(colors: ThemeColors) {
     fontWeight: '700',
     color: colors.textMuted,
     letterSpacing: 0.5,
-  },
-  analyticsIconBtn: {
-    padding: 6,
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.borderMuted,
   },
   clearIconBtn: {
     padding: 6,
