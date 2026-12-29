@@ -54,7 +54,7 @@ function useSettingsSync(settingsRepo: SettingsRepository) {
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const queueRef = useRef<SettingsSyncQueue | null>(null)
-  if (!queueRef.current) {
+  if (queueRef.current == null) {
     queueRef.current = new SettingsSyncQueue(
       SETTINGS_DEFAULTS,
       async (delta) => {
