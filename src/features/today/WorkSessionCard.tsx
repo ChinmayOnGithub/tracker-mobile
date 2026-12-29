@@ -1039,18 +1039,18 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
         ) : (
           <View style={styles.idleDisplayBox}>
             <Text style={styles.idleDigits}>00:00:00</Text>
-            <Text style={styles.idleLabel}>Ready to track work on {date}</Text>
+            <Text style={styles.idleLabel}>{date > today ? 'Future dates cannot be logged' : date < today ? 'Add a manual entry for this past date' : 'Ready to track work today'}</Text>
           </View>
         )}
       </View>
 
       {/* Primary controls stay visible; location and time inputs live in the advanced drawer. */}
-      {(!session || !isRunning && !isPaused) && (
+      {date <= today && (!session || !isRunning && !isPaused) && (
         <View style={styles.setupContainer}>
           <Text style={styles.controlsHeader}>
             {editingSessionId ? 'Edit Work Session' : isCompleted ? 'Log Additional Session / Hours' : 'Start or Log Work'}
           </Text>
-          {!editingSessionId && (
+          {!editingSessionId && date === today && (
             <View style={styles.segmentedControl}>
               <Pressable onPress={() => setLoggingType('timer')} style={[styles.segmentTab, loggingType === 'timer' && styles.segmentTabActive]}>
                 <TrackerIcon name="clock" size={12} color={loggingType === 'timer' ? colors.primary : colors.textMuted} />
@@ -1069,7 +1069,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               </Pressable>
             </View>
           )}
-          {!editingSessionId && (
+          {!editingSessionId && date === today && (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ expanded: advancedOptionsOpen }}
@@ -1101,15 +1101,15 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               </View>
               {editingSessionId ? (
                 <View style={styles.manualInputs}>
-                  {sessionsForDate.find(item => item.id === editingSessionId)?.loggingMode === 'timer' ? (
+                  {(sessionsForDate.find(item => item.id === editingSessionId)?.loggingMode === 'timer' || Boolean(sessionsForDate.find(item => item.id === editingSessionId)?.startedAt && sessionsForDate.find(item => item.id === editingSessionId)?.endedAt)) ? (
                     <>
                       <View style={styles.inputRow}>
                         <Text style={styles.label}>In time (HH:mm):</Text>
-                        <TextInput keyboardType="numbers-and-punctuation" placeholder="09:00" value={inTime} onChangeText={setInTime} maxLength={5} style={styles.timeInput} />
+                        <TextInput keyboardType="numbers-and-punctuation" placeholder={timeFormat === '12h' ? '9:00 AM' : '09:00'} value={inTime} onChangeText={setInTime} maxLength={timeFormat === '12h' ? 8 : 5} style={styles.timeInput} />
                       </View>
                       <View style={styles.inputRow}>
                         <Text style={styles.label}>Out time (HH:mm):</Text>
-                        <TextInput keyboardType="numbers-and-punctuation" placeholder="18:00" value={outTime} onChangeText={setOutTime} maxLength={5} style={styles.timeInput} />
+                        <TextInput keyboardType="numbers-and-punctuation" placeholder={timeFormat === '12h' ? '6:00 PM' : '18:00'} value={outTime} onChangeText={setOutTime} maxLength={timeFormat === '12h' ? 8 : 5} style={styles.timeInput} />
                       </View>
                     </>
                   ) : (
@@ -1125,11 +1125,20 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 <View style={styles.timerInputs}>
                   <View style={styles.inputRow}>
                     <Text style={styles.label}>Start Time (optional):</Text>
-                    <TextInput placeholder="HH:mm (e.g. 09:30)" placeholderTextColor={colors.textMuted} value={inTime} onChangeText={setInTime} maxLength={5} style={styles.timeInput} />
+                    <TextInput placeholder={timeFormat === '12h' ? 'h:mm AM/PM' : 'HH:mm (e.g. 09:30)'} placeholderTextColor={colors.textMuted} value={inTime} onChangeText={setInTime} maxLength={timeFormat === '12h' ? 8 : 5} style={styles.timeInput} />
                   </View>
                 </View>
               ) : (
                 <View style={styles.manualInputs}>
+                  <Text style={styles.label}>Optional start and end time (otherwise enter hours)</Text>
+                  <View style={styles.inputRow}>
+                    <Text style={styles.label}>Start time:</Text>
+                    <TextInput placeholder={timeFormat === '12h' ? '9:00 AM' : '09:00'} placeholderTextColor={colors.textMuted} value={inTime} onChangeText={setInTime} maxLength={timeFormat === '12h' ? 8 : 5} style={styles.timeInput} />
+                  </View>
+                  <View style={styles.inputRow}>
+                    <Text style={styles.label}>End time:</Text>
+                    <TextInput placeholder={timeFormat === '12h' ? '5:30 PM' : '17:30'} placeholderTextColor={colors.textMuted} value={outTime} onChangeText={setOutTime} maxLength={timeFormat === '12h' ? 8 : 5} style={styles.timeInput} />
+                  </View>
                   <View style={styles.inputRow}>
                     <Text style={styles.label}>Hours worked (2 decimal):</Text>
                     <TextInput keyboardType="numeric" placeholder="8.00" placeholderTextColor={colors.textMuted} value={manualHours} onChangeText={setManualHours} maxLength={5} style={styles.timeInput} />
@@ -1146,10 +1155,10 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               )}
             </View>
           )}
-          {!editingSessionId && loggingType === 'timer' && (
+          {!editingSessionId && loggingType === 'timer' && date === today && (
             <Button
               disabled={actionLoading}
-              label={actionLoading ? 'Starting...' : `Start ${workMode.toUpperCase()} Timer`}
+              label={actionLoading ? 'Starting...' : sessionsForDate.length > 0 ? `Start New ${workMode.toUpperCase()} Session` : `Start ${workMode.toUpperCase()} Timer`}
               onPress={handleStartTimer}
               size="sm"
               variant="primary"
