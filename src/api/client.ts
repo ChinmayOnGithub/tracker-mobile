@@ -65,6 +65,7 @@ function notifyNetworkStatus(online: boolean): void {
   })
 }
 
+
 export async function getToken(): Promise<string | null> {
   try {
     return await SecureStore.getItemAsync(TOKEN_KEY)
@@ -157,8 +158,6 @@ async function performFetchUnshared<T>(
       )
 
       clearTimeout(timer)
-      // Any HTTP response means the device can reach the Tracker server,
-      // even when the response itself reports an application error.
       notifyNetworkStatus(true)
 
       let payload: ApiEnvelope<T>
@@ -423,10 +422,20 @@ export const trackerApi = {
     })
   },
 
-  async logManualWorkSession(date: string, mode: 'office' | 'wfh', durationMinutes: number, id: string) {
+  async logManualWorkSession(
+    date: string,
+    mode: 'office' | 'wfh',
+    durationMinutes: number | undefined,
+    id: string,
+    timeRange?: { inTime: string; outTime: string }
+  ) {
     return performFetch<{ session: WorkSession }>('/api/mobile/v1/work/session', {
       method: 'POST',
-      body: JSON.stringify(buildManualWorkSessionPayload({ id, date, mode, durationMinutes })),
+      body: JSON.stringify(buildManualWorkSessionPayload({
+        id, date, mode, durationMinutes,
+        timeZone: deviceTimeZone(),
+        ...(timeRange ? { ...timeRange } : {}),
+      })),
       retries: 0,
     })
   },

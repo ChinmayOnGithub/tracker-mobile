@@ -456,6 +456,8 @@ export interface TrackerMobileSettings {
     rounded: string
     /** 'on' | 'off' */
     animations: string
+    /** Shared display preference for clock values */
+    timeFormat: '12h' | '24h'
   }
   workHours: {
     /** Hours per week target, 0–168 */

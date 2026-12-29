@@ -8,6 +8,7 @@ const BASE: TrackerMobileSettings = {
     fontSize: 'md',
     rounded: 'md',
     animations: 'on',
+    timeFormat: '24h',
   },
   workHours: {
     weeklyGoal: 40,
