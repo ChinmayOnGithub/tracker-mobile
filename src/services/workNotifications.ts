@@ -86,22 +86,27 @@ export async function notifyWorkFinished(input: {
 }
 
 export async function scheduleLongSessionReminder(startedAt: string, sessionId: string, elapsedSeconds = 0) {
-  if (!(await ensurePermission())) return
-  await cancelLongSessionReminder()
-  const remainingMs = Math.max(0, 10 * 60 * 60 * 1000 - Math.max(0, elapsedSeconds) * 1000)
-  const triggerDate = new Date(Date.now() + remainingMs)
-  if (triggerDate.getTime() <= Date.now()) return
-  const id = await Notifications.scheduleNotificationAsync({
+  try {
+    if (!(await ensurePermission())) return
+    await cancelLongSessionReminder()
+    const elapsedSinceSegmentStart = Math.max(0, (Date.now() - new Date(startedAt).getTime()) / 1000)
+    const remainingMs = Math.max(0, 10 * 60 * 60 * 1000 - (Math.max(0, elapsedSeconds) + elapsedSinceSegmentStart) * 1000)
+    if (remainingMs <= 0) return
+    const triggerDate = new Date(Date.now() + remainingMs)
+    const id = await Notifications.scheduleNotificationAsync({
     content: {
       title: 'Work timer is still running',
-      body: 'Your work session has been running for 10 hours. Check Tracker to make sure it is still active.',
-      data: { type: 'long-session-reminder', sessionId },
-      sound: false,
-      ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
-    },
-    trigger: triggerDate,
-  })
-  await SecureStore.setItemAsync(LONG_SESSION_ID_KEY, id)
+        body: 'Your work session has been running for 10 hours. Check Tracker to make sure it is still active.',
+        data: { type: 'long-session-reminder', sessionId },
+        sound: false,
+        ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
+      },
+      trigger: triggerDate,
+    })
+    await SecureStore.setItemAsync(LONG_SESSION_ID_KEY, id)
+  } catch {
+    // Reminder scheduling is best-effort and must not block session actions.
+  }
 }
 
 export async function cancelLongSessionReminder() {

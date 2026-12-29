@@ -309,7 +309,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }
 
   const handlePause = async () => {
-    if (!session || session.status !== 'ACTIVE') return
+    if (!session || session.status !== 'ACTIVE' || actionInFlightRef.current || actionLoading) return
     setActionLoading(true)
     setError(null)
     try {
@@ -329,12 +329,12 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }
 
   const handleResume = async () => {
-    if (!session || session.status !== 'PAUSED') return
+    if (!session || session.status !== 'PAUSED' || actionInFlightRef.current || actionLoading) return
     setActionLoading(true)
     setError(null)
     try {
       const res = await trackerApi.resumeWorkSession(session.id, session.version)
-      if (res.session.startedAt) void scheduleLongSessionReminder(res.session.startedAt, res.session.id)
+      if (res.session.startedAt) void scheduleLongSessionReminder(res.session.startedAt, res.session.id, getStoredSessionSeconds(res.session))
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
