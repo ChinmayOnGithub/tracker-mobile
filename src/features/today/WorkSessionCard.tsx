@@ -30,6 +30,7 @@ import { fastCache } from '@/utils/dataCache'
 import { addDays, todayYmd } from '@/utils/date'
 import { appEvents } from '@/utils/events'
 import { WidgetService } from '@/services/widget/WidgetService'
+import { cancelLongSessionReminder, formatWorkDuration, notifyWorkFinished, notifyWorkStarted, scheduleLongSessionReminder } from '@/services/workNotifications'
 import {
   invalidateWorkSessionCache,
   seedWorkSessionCache,
@@ -72,6 +73,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const requestSeqRef = useRef(0)
+  const actionInFlightRef = useRef(false)
 
   // Configuration when starting / logging
   const [loggingType, setLoggingType] = useState<'timer' | 'manual'>('timer')
@@ -230,7 +232,9 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     return getWeekDates(date, weekData?.weekStartDay ?? 'monday')
   }, [date, weekData?.weekDates, weekData?.weekStartDay])
 
-  const handleStartTimer = async () => {
+  const executeStartTimer = async () => {
+    if (actionInFlightRef.current) return
+    actionInFlightRef.current = true
     setActionLoading(true)
     setError(null)
     try {
@@ -248,6 +252,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       startRequestIdRef.current = null
       setSession(res.session)
       setInTime('')
+      if (res.session.startedAt) void scheduleLongSessionReminder(res.session.startedAt, res.session.id, getStoredSessionSeconds(res.session))
+      void notifyWorkStarted({ startedAt: res.session.startedAt ? new Date(res.session.startedAt) : new Date(), mode: res.session.mode, completedTodaySeconds: totalDaySeconds })
       invalidateWorkSessionCache()
       await loadData(true)
       appEvents.emit('work_session:changed')
@@ -255,8 +261,21 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to start timer')
     } finally {
+      actionInFlightRef.current = false
       setActionLoading(false)
     }
+  }
+
+  const handleStartTimer = () => {
+    if (actionInFlightRef.current || actionLoading) return
+    Alert.alert(
+      'Start work session?',
+      `Start ${workMode === 'office' ? 'Office' : 'WFH'} tracking for ${date}?${inTime.trim() ? `\nStart time: ${inTime.trim()}` : ''}\nAlready completed today: ${formatWorkDuration(totalDaySeconds)}.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Confirm and Start', onPress: () => void executeStartTimer() },
+      ]
+    )
   }
 
   const handleLogManual = async () => {
@@ -295,6 +314,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setError(null)
     try {
       const res = await trackerApi.pauseWorkSession(session.id, session.version)
+      void cancelLongSessionReminder()
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
@@ -314,6 +334,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     setError(null)
     try {
       const res = await trackerApi.resumeWorkSession(session.id, session.version)
+      if (res.session.startedAt) void scheduleLongSessionReminder(res.session.startedAt, res.session.id)
       setSession(res.session)
       invalidateWorkSessionCache()
       await loadData(true)
@@ -327,8 +348,9 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
     }
   }
 
-  const handleFinish = async () => {
-    if (!session || actionLoading) return
+  const executeFinish = async () => {
+    if (!session || actionInFlightRef.current || actionLoading) return
+    actionInFlightRef.current = true
     const finishedAt = new Date()
     const finishedAtMonotonicMs = performance.now()
     const previousSession = session
@@ -350,6 +372,8 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       const res = await trackerApi.finishWorkSession(session.id, session.version, finishedAt)
       setSession(res.session)
       setSessionsForDate((current) => current.map((item) => item.id === res.session.id ? res.session : item))
+      void cancelLongSessionReminder()
+      void notifyWorkFinished({ sessionSeconds: finalElapsed, completedTodaySeconds: Math.max(0, totalDaySeconds - getStoredSessionSeconds(previousSession) + finalElapsed) })
       invalidateWorkSessionCache()
       appEvents.emit('work_session:changed')
       appEvents.emit('calendar:changed')
@@ -360,8 +384,22 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       await loadData(true)
       setError(err instanceof Error ? err.message : 'Failed to finish session')
     } finally {
+      actionInFlightRef.current = false
       setActionLoading(false)
     }
+  }
+
+  const handleFinish = () => {
+    if (!session || actionInFlightRef.current || actionLoading) return
+    const sessionSeconds = isRunning ? elapsedSeconds : getStoredSessionSeconds(session)
+    Alert.alert(
+      'Finish work session?',
+      `Current session: ${formatWorkDuration(sessionSeconds)}.\nCompleted earlier today: ${formatWorkDuration(Math.max(0, totalDaySeconds - sessionSeconds))}.\n\nToday's total after finishing: ${formatWorkDuration(totalDaySeconds)}.`,
+      [
+        { text: 'Keep Working', style: 'cancel' },
+        { text: 'Confirm and Finish', style: 'destructive', onPress: () => void executeFinish() },
+      ]
+    )
   }
 
   const handleEditSession = (target: WorkSession) => {

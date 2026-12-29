@@ -38,6 +38,7 @@ import { appEvents } from '@/utils/events'
 import { SettingsGroup } from './components/SettingsGroup'
 import { SettingsRow } from './components/SettingsRow'
 import { SettingsSyncQueue, type SettingsSaveState } from './state/SettingsSyncQueue'
+import { scheduleDailyWorkReminder } from '@/services/workNotifications'
 
 type SubpageKey =
   | 'appearance'
@@ -126,6 +127,8 @@ export function SettingsScreen() {
   const [leaveModalVisible, setLeaveModalVisible] = useState(false)
   const [resettingOnboarding, setResettingOnboarding] = useState(false)
   const [defaultCalendarView, setDefaultCalendarView] = useState<'month' | 'week' | 'day'>('month')
+  const [dailyWorkReminder, setDailyWorkReminder] = useState(false)
+  const [dailyReminderTime, setDailyReminderTime] = useState('20:30')
 
   const refreshPendingCount = useCallback(async () => {
     try {
@@ -145,6 +148,12 @@ export function SettingsScreen() {
         .then((v) => {
           if (v === 'month' || v === 'week' || v === 'day') setDefaultCalendarView(v)
         })
+        .catch(() => {})
+      void SecureStore.getItemAsync('tracker.notifications.dailyWorkReminder')
+        .then((v) => setDailyWorkReminder(v === 'true'))
+        .catch(() => {})
+      void SecureStore.getItemAsync('tracker.notifications.dailyReminderTime')
+        .then((v) => { if (v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)) setDailyReminderTime(v) })
         .catch(() => {})
     }, [refreshPendingCount, refreshEntitlements, refresh])
   )
@@ -573,6 +582,43 @@ export function SettingsScreen() {
                           <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
                             {view.charAt(0).toUpperCase() + view.slice(1)}
                           </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[styles.switchLabel, { color: colors.text }]}>Daily work reminder</Text>
+                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>
+                        Remind me to review today's completed hours.
+                      </Text>
+                    </View>
+                    <Switch
+                      value={dailyWorkReminder}
+                      onValueChange={(enabled) => {
+                        setDailyWorkReminder(enabled)
+                        void SecureStore.setItemAsync('tracker.notifications.dailyWorkReminder', String(enabled))
+                        void scheduleDailyWorkReminder(enabled, dailyReminderTime)
+                      }}
+                      trackColor={{ false: colors.border, true: colors.primary }}
+                    />
+                  </View>
+                  <View style={styles.row}>
+                    {(['19:30', '20:30', '21:30'] as const).map((time) => {
+                      const selected = dailyReminderTime === time
+                      return (
+                        <TouchableOpacity
+                          key={time}
+                          disabled={!dailyWorkReminder}
+                          onPress={() => {
+                            setDailyReminderTime(time)
+                            void SecureStore.setItemAsync('tracker.notifications.dailyReminderTime', time)
+                            void scheduleDailyWorkReminder(true, time)
+                          }}
+                          style={[styles.chip, { backgroundColor: colors.surfaceRaised, borderColor: colors.border, opacity: dailyWorkReminder ? 1 : 0.45 }, selected && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                        >
+                          <Text style={[styles.chipText, { color: selected ? colors.white : colors.textMuted }]}>{time}</Text>
                         </TouchableOpacity>
                       )
                     })}
