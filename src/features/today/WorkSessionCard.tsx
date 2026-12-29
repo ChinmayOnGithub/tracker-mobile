@@ -111,6 +111,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [manualHours, setManualHours] = useState<string>('8.00')
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
   const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(false)
+  const [showSessionDetails, setShowSessionDetails] = useState(false)
 
   useEffect(() => {
     if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true)
@@ -980,6 +981,19 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                 : `Recorded for ${date}${session?.inTime || session?.startedAt ? ' • ' + from24hClock(session.inTime || (session.startedAt ? new Date(session.startedAt).toTimeString().slice(0, 5) : ''), timeFormat) + ' – ' + from24hClock(session.outTime || (session.endedAt ? new Date(session.endedAt).toTimeString().slice(0, 5) : ''), timeFormat) : ' • ' + (session?.loggingMode === 'manual' ? 'Manual entry' : 'Timer tracked')}`}
             </Text>
 
+            {sessionsForDate.length === 1 ? (
+              <Pressable onPress={() => setShowSessionDetails((value) => !value)} accessibilityRole="button">
+                <Text style={[styles.completedDetails, { color: colors.primary }]}>
+                  {showSessionDetails ? 'Hide session details' : 'View session details'}
+                </Text>
+              </Pressable>
+            ) : null}
+            {showSessionDetails && sessionsForDate.length === 1 && session ? (
+              <Text style={styles.completedDetails}>
+                Added using: {session.loggingMode === 'manual' ? 'Manual entry' : 'Timer'}
+              </Text>
+            ) : null}
+
             {sessionsForDate.length > 1 ? (
               <View style={{ width: '100%', gap: spacing.xs, marginTop: spacing.xs }}>
                 {sessionsForDate.map((item) => (
@@ -1026,7 +1040,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                   label="Edit"
                   onPress={() => session && handleEditSession(session)}
                   size="sm"
-                  variant="outline"
+                  variant="primary"
                 />
                 <Button
                   disabled={actionLoading}
@@ -1034,7 +1048,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                   onPress={() => confirmClearSession()}
                   size="sm"
                   style={styles.clearPresenceBtn}
-                  variant="outline"
+                  variant="destructive"
                 />
               </View>
             )}
