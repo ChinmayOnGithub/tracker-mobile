@@ -75,6 +75,7 @@ export async function saveNotificationPreferences(
 ): Promise<NotificationPreferences> {
   const current = await getNotificationPreferences()
   const next = { ...current, ...patch }
+  foregroundSoundEnabled = next.sound === 'default'
   await Promise.all(
     (Object.keys(patch) as (keyof NotificationPreferences)[]).map((key) =>
       SecureStore.setItemAsync(preferenceKeys[key], String(next[key]))
