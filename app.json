@@ -32,7 +32,7 @@
       [
         "expo-notifications",
         {
-          "defaultChannel": "work-session"
+          "defaultChannel": "work-session-default"
         }
       ],
       [
