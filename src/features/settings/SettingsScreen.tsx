@@ -55,7 +55,7 @@ function useSettingsSync(settingsRepo: SettingsRepository) {
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const queueRef = useRef<SettingsSyncQueue | null>(null)
-  if (!queueRef.current) {
+  if (queueRef.current == null) {
     queueRef.current = new SettingsSyncQueue(
       SETTINGS_DEFAULTS,
       async (delta) => {
@@ -591,7 +591,7 @@ export function SettingsScreen() {
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={[styles.switchLabel, { color: colors.text }]}>Daily work reminder</Text>
                       <Text style={[styles.bodyText, { color: colors.textMuted }]}>
-                        Remind me to review today's completed hours.
+                        Remind me to review today&apos;s completed hours.
                       </Text>
                     </View>
                     <Switch
