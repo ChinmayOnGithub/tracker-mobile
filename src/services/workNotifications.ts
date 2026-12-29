@@ -11,6 +11,7 @@ export type NotificationPreferences = {
   workStarted: boolean
   workFinished: boolean
   longSessionReminder: boolean
+  longSessionReminderHours: number
   dailyWorkReminder: boolean
   dailyReminderTime: string
   sound: NotificationSound
@@ -20,6 +21,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   workStarted: true,
   workFinished: true,
   longSessionReminder: true,
+  longSessionReminderHours: 10,
   dailyWorkReminder: false,
   dailyReminderTime: '20:30',
   sound: 'default',
@@ -29,6 +31,7 @@ const preferenceKeys: Record<keyof NotificationPreferences, string> = {
   workStarted: 'tracker.notifications.workStarted',
   workFinished: 'tracker.notifications.workFinished',
   longSessionReminder: 'tracker.notifications.longSessionReminder',
+  longSessionReminderHours: 'tracker.notifications.longSessionReminderHours',
   dailyWorkReminder: 'tracker.notifications.dailyWorkReminder',
   dailyReminderTime: 'tracker.notifications.dailyReminderTime',
   sound: 'tracker.notifications.sound',
@@ -59,6 +62,7 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
     workStarted: stored.workStarted == null ? DEFAULT_NOTIFICATION_PREFERENCES.workStarted : stored.workStarted === 'true',
     workFinished: stored.workFinished == null ? DEFAULT_NOTIFICATION_PREFERENCES.workFinished : stored.workFinished === 'true',
     longSessionReminder: stored.longSessionReminder == null ? DEFAULT_NOTIFICATION_PREFERENCES.longSessionReminder : stored.longSessionReminder === 'true',
+    longSessionReminderHours: stored.longSessionReminderHours && /^\d+$/.test(stored.longSessionReminderHours) && Number(stored.longSessionReminderHours) >= 1 && Number(stored.longSessionReminderHours) <= 24 ? Number(stored.longSessionReminderHours) : DEFAULT_NOTIFICATION_PREFERENCES.longSessionReminderHours,
     dailyWorkReminder: stored.dailyWorkReminder == null ? DEFAULT_NOTIFICATION_PREFERENCES.dailyWorkReminder : stored.dailyWorkReminder === 'true',
     dailyReminderTime: time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : DEFAULT_NOTIFICATION_PREFERENCES.dailyReminderTime,
     sound: stored.sound === 'silent' ? 'silent' : 'default',
@@ -171,12 +175,12 @@ export async function scheduleLongSessionReminder(startedAt: string, sessionId: 
     await cancelLongSessionReminder()
     if (!preferences.longSessionReminder || !(await ensurePermission(preferences.sound))) return
     const elapsedSinceSegmentStart = Math.max(0, (Date.now() - new Date(startedAt).getTime()) / 1000)
-    const remainingMs = Math.max(0, 10 * 60 * 60 * 1000 - (Math.max(0, elapsedSeconds) + elapsedSinceSegmentStart) * 1000)
+    const remainingMs = Math.max(0, preferences.longSessionReminderHours * 60 * 60 * 1000 - (Math.max(0, elapsedSeconds) + elapsedSinceSegmentStart) * 1000)
     if (remainingMs <= 0) return
     const id = await Notifications.scheduleNotificationAsync({
       content: {
         title: 'Work timer is still running',
-        body: 'Your work session has been running for 10 hours. Check Tracker to make sure it is still active.',
+        body: 'Your work session has reached ' + preferences.longSessionReminderHours + ' hours. Check Tracker to make sure it is still active.',
         data: { type: 'long-session-reminder', sessionId },
         sound: preferences.sound === 'default' ? 'default' : false,
         ...(Platform.OS === 'android'
