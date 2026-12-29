@@ -109,7 +109,10 @@ export async function scheduleLongSessionReminder(startedAt: string, sessionId: 
         sound: false,
         ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
       },
-      trigger: triggerDate,
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: triggerDate,
+      },
     })
     await SecureStore.setItemAsync(LONG_SESSION_ID_KEY, id)
   } catch {
