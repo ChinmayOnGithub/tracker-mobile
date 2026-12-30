@@ -679,12 +679,21 @@ export const trackerApi = {
     return performFetch<import('./types').BillingEntitlementsResponse>('/api/mobile/v1/billing')
   },
 
-  async getVaultItems(parentId?: string | null) {
-    const q = parentId ? `?parentId=${encodeURIComponent(parentId)}` : ''
+  async getVaultItems(
+    parentId?: string | null,
+    options?: { query?: string; limit?: number; offset?: number }
+  ) {
+    const params = new URLSearchParams()
+    if (parentId) params.set('parentId', parentId)
+    if (options?.query?.trim()) params.set('q', options.query.trim())
+    if (options?.limit) params.set('limit', String(options.limit))
+    if (options?.offset !== undefined) params.set('offset', String(options.offset))
+    const query = params.toString()
     return performFetch<{
       items: import('./types').VaultItem[]
       breadcrumbs: import('./types').VaultBreadcrumb[]
-    }>(`/api/mobile/v1/vault${q}`)
+      pagination?: { limit: number; offset: number; total: number; hasMore: boolean }
+    }>(`/api/mobile/v1/vault${query ? `?${query}` : ''}`)
   },
 
   async createVaultFolder(name: string, parentId?: string | null) {
