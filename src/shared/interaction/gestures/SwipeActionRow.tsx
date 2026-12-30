@@ -31,10 +31,10 @@ export function SwipeActionRow({
   disabled = false,
 }: SwipeActionRowProps) {
   const { colors } = useTheme()
-  const { isReduceMotion } = useInteractionSettings()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const [translateX] = useState(() => new Animated.Value(0))
 
-  const resetPosition = useCallbackSpring(translateX, isReduceMotion)
+  const resetPosition = useCallbackSpring(translateX, isReduceMotion, animationsEnabled)
 
   const panResponder = useMemo(() => {
     return PanResponder.create({
@@ -99,11 +99,15 @@ export function SwipeActionRow({
   )
 }
 
-function useCallbackSpring(translateX: Animated.Value, reduceMotion: boolean) {
+function useCallbackSpring(
+  translateX: Animated.Value,
+  reduceMotion: boolean,
+  animationsEnabled: boolean
+) {
   return () => {
     Animated.timing(translateX, {
       toValue: 0,
-      duration: getEffectiveDuration(MOTION_DURATIONS.standard, reduceMotion),
+      duration: getEffectiveDuration(MOTION_DURATIONS.standard, reduceMotion, animationsEnabled),
       useNativeDriver: true,
     }).start()
   }

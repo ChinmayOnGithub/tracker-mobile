@@ -250,6 +250,78 @@ export const radius = {
   full: 9999,
 } as const
 
+export interface Md3ShapeTokens {
+  roundness: number
+  cornerNone: number
+  cornerExtraSmall: number
+  cornerSmall: number
+  cornerMedium: number
+  cornerLarge: number
+  cornerExtraLarge: number
+  cornerFull: number
+}
+
+const BASE_MD3_SHAPE = {
+  cornerNone: 0,
+  cornerExtraSmall: 4,
+  cornerSmall: 8,
+  cornerMedium: 12,
+  cornerLarge: 16,
+  cornerExtraLarge: 28,
+  cornerFull: 999,
+} as const
+
+export function applyRoundness(roundness: number = 1): Md3ShapeTokens {
+  return {
+    roundness,
+    cornerNone: BASE_MD3_SHAPE.cornerNone,
+    cornerExtraSmall: Math.round(BASE_MD3_SHAPE.cornerExtraSmall * roundness),
+    cornerSmall: Math.round(BASE_MD3_SHAPE.cornerSmall * roundness),
+    cornerMedium: Math.round(BASE_MD3_SHAPE.cornerMedium * roundness),
+    cornerLarge: Math.round(BASE_MD3_SHAPE.cornerLarge * roundness),
+    cornerExtraLarge: Math.round(BASE_MD3_SHAPE.cornerExtraLarge * roundness),
+    cornerFull: BASE_MD3_SHAPE.cornerFull,
+  }
+}
+
+export const md3Shape = applyRoundness(1)
+
+export const md3StateLayer = {
+  pressedOpacity: 0.1,
+  focusedOpacity: 0.1,
+  hoveredOpacity: 0.08,
+  draggedOpacity: 0.16,
+  disabledOpacity: 0.38,
+  disabledContainerOpacity: 0.12,
+} as const
+
+export const md3Elevation = {
+  level0: {
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+  },
+  level1: {
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  level2: {
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  level3: {
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+} as const
+
 export const typography = {
   xs: { fontSize: 12, lineHeight: 16 },
   sm: { fontSize: 14, lineHeight: 20 },

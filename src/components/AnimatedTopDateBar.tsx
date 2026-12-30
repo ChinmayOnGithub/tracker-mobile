@@ -17,7 +17,7 @@ export function AnimatedTopDateBar() {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
   const { selectedDate, today, goToday, stepDate, getBarLabel } = useDateContext()
-  const { isReduceMotion } = useInteractionSettings()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
 
   // Resolve current tab name from expo-router segments: e.g. ['(app)', '(tabs)', 'calendar']
   const lastSegment = segments[segments.length - 1]
@@ -29,10 +29,10 @@ export function AnimatedTopDateBar() {
   useEffect(() => {
     Animated.timing(animValue, {
       toValue: isVisible ? 1 : 0,
-      duration: getEffectiveDuration(MOTION_DURATIONS.emphasized, isReduceMotion),
+      duration: getEffectiveDuration(MOTION_DURATIONS.emphasized, isReduceMotion, animationsEnabled),
       useNativeDriver: false,
     }).start()
-  }, [isReduceMotion, isVisible, animValue])
+  }, [isReduceMotion, animationsEnabled, isVisible, animValue])
 
   const totalHeight = insets.top + BAR_CONTENT_HEIGHT
 
@@ -48,14 +48,17 @@ export function AnimatedTopDateBar() {
       }),
       transform: [
         {
-          translateY: animValue.interpolate({
-            inputRange: [0, 1],
-            outputRange: [-BAR_CONTENT_HEIGHT, 0],
-          }),
+          translateY:
+            !animationsEnabled || isReduceMotion
+              ? 0
+              : animValue.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-BAR_CONTENT_HEIGHT, 0],
+                }),
         },
       ],
     }),
-    [animValue, totalHeight]
+    [animValue, totalHeight, animationsEnabled, isReduceMotion]
   )
 
   const label = getBarLabel(activeTab)

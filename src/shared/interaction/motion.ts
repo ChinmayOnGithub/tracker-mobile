@@ -24,12 +24,25 @@ export type MotionDurationKey = keyof typeof MOTION_DURATIONS
 
 export function getEffectiveDuration(
   duration: number,
-  reduceMotion: boolean
+  reduceMotion: boolean,
+  animationsEnabled: boolean = true
 ): number {
+  if (!animationsEnabled) return 0
   if (!reduceMotion) return duration
   return Math.min(duration, MOTION_DURATIONS.reducedFade)
 }
 
-export function getEffectivePressScale(reduceMotion: boolean): number {
-  return reduceMotion ? MOTION_SCALE.pressOut : MOTION_SCALE.pressIn
+export function getEffectivePressScale(
+  reduceMotion: boolean,
+  animationsEnabled: boolean = true
+): number {
+  return !animationsEnabled || reduceMotion ? MOTION_SCALE.pressOut : MOTION_SCALE.pressIn
+}
+
+export function getModalAnimationType(
+  reduceMotion: boolean,
+  animationsEnabled: boolean = true,
+  preferred: 'slide' | 'fade' = 'slide'
+): 'slide' | 'fade' | 'none' {
+  return !animationsEnabled || reduceMotion ? 'none' : preferred
 }

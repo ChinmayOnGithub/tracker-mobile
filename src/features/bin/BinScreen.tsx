@@ -19,6 +19,8 @@ import { ErrorView } from '@/components/ErrorView'
 import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon, type TrackerIconName } from '@/components/TrackerIcon'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { layout, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { appEvents } from '@/utils/events'
@@ -81,6 +83,7 @@ function emitRestoredEvents(entityTypes: Iterable<BinEntityType>) {
 
 export function BinScreen() {
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const insets = useSafeAreaInsets()
   const styles = useMemo(() => createStyles(colors), [colors])
   const [items, setItems] = useState<BinItem[]>([])
@@ -574,7 +577,7 @@ export function BinScreen() {
       <Modal
         visible={actionItem !== null}
         transparent
-        animationType="fade"
+        animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'fade')}
         onRequestClose={() => setActionItem(null)}
       >
         <View style={styles.modalBackdrop}>

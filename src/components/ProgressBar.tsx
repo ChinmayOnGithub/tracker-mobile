@@ -22,17 +22,17 @@ export function ProgressBar({
   style,
 }: ProgressBarProps) {
   const { colors } = useTheme()
-  const { isReduceMotion } = useInteractionSettings()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const clamped = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0))
   const [anim] = useState(() => new Animated.Value(clamped))
 
   useEffect(() => {
     Animated.timing(anim, {
       toValue: clamped,
-      duration: getEffectiveDuration(MOTION_DURATIONS.standard, isReduceMotion),
+      duration: getEffectiveDuration(MOTION_DURATIONS.standard, isReduceMotion, animationsEnabled),
       useNativeDriver: false,
     }).start()
-  }, [anim, clamped, isReduceMotion])
+  }, [anim, clamped, isReduceMotion, animationsEnabled])
 
   const widthInterpolate = anim.interpolate({
     inputRange: [0, 1],

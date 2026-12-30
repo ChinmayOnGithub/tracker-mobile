@@ -7,6 +7,7 @@ import { MoreModulesSheet } from '@/components/MoreModulesSheet'
 import { TrackerTabBar } from '@/components/TrackerTabBar'
 import { navigateToMoreDestination } from '@/navigation/bottomNavConfig'
 import { DateProvider } from '@/context/DateContext'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
 import { useTheme } from '@/theme/ThemeContext'
 import { prefetchAppData } from '@/utils/prefetch'
 import { WidgetCoordinator } from '@/services/widget/WidgetCoordinator'
@@ -16,6 +17,7 @@ export default function TabsLayout() {
   const router = useRouter()
   const segments = useSegments()
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const [moreOpen, setMoreOpen] = useState(false)
 
   useEffect(() => {
@@ -42,6 +44,8 @@ export default function TabsLayout() {
     [router]
   )
 
+  const isInstant = !animationsEnabled || isReduceMotion
+
   return (
     <DateProvider>
       <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -57,7 +61,12 @@ export default function TabsLayout() {
           screenOptions={{
             headerShown: false,
             lazy: false,
-            animation: 'shift',
+            // Keep animation !== 'none' so react-native-screens never flips
+            // ScreenContainer hasTwoStates dynamically (which causes blank tabs on Android).
+            animation: isInstant ? 'fade' : 'shift',
+            transitionSpec: isInstant
+              ? { animation: 'timing', config: { duration: 0 } }
+              : undefined,
           }}
         >
           <Tabs.Screen

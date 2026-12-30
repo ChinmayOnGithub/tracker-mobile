@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ActivityIndicator,
-  Animated,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,10 +22,9 @@ import { InlineNotice } from '@/components/InlineNotice'
 import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
+import { WorkProgressBar } from '@/components/WorkProgressBar'
 import { CalendarRepository, type LocalCalendarEvent } from '@/db/repository'
 import { normalizeColor, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
-import { createProgressTiming } from '@/shared/interaction/animationPresets'
-import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
 import { detectWorkAnomalies, formatWeekRangeLabel } from '@/features/work/workSummary'
 import { useTheme } from '@/theme/ThemeContext'
 import { useDateContext } from '@/context/DateContext'
@@ -41,6 +39,7 @@ const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export interface CalendarWorkStats {
   rangeLabel: string
   officeHours: number
+  currentOfficeHours: number
   wfhHours: number
   totalHours: number
   weeklyGoal: number
@@ -60,7 +59,6 @@ function formatRangeDate(dateStr: string): string {
 export function CalendarScreen() {
   const router = useRouter()
   const { colors } = useTheme()
-  const { isReduceMotion } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
   const db = useSQLiteContext()
   const calendarRepo = useMemo(() => new CalendarRepository(db), [db])
@@ -81,7 +79,6 @@ export function CalendarScreen() {
   const [dayData, setDayData] = useState<CalendarDayDTO | null>(null)
   // Work Summary Banner state
   const [workStats, setWorkStats] = useState<CalendarWorkStats | null>(null)
-  const [animatedProgress] = useState(() => new Animated.Value(0))
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -266,6 +263,15 @@ export function CalendarScreen() {
               : 'This Week'
 
         const officeHours = workRes.weeklyOfficeHours ?? 0
+        const activeSession = workRes.activeSession
+        const currentOfficeHours =
+          activeSession &&
+          (activeSession.status === 'ACTIVE' || activeSession.status === 'PAUSED') &&
+          activeSession.mode === 'office'
+            ? (typeof activeSession.elapsedSeconds === 'number'
+                ? activeSession.elapsedSeconds
+                : activeSession.durationSeconds ?? (activeSession.durationMinutes || 0) * 60) / 3600
+            : 0
         const wfhHours = workRes.weeklyWfhHours ?? 0
         const totalHours = workRes.weeklyTotalHours ?? officeHours + wfhHours
         const weeklyGoal = workRes.weeklyGoal ?? 40
@@ -279,6 +285,7 @@ export function CalendarScreen() {
         setWorkStats({
           rangeLabel,
           officeHours,
+          currentOfficeHours,
           wfhHours,
           totalHours,
           weeklyGoal,
@@ -349,13 +356,6 @@ export function CalendarScreen() {
       void loadData()
     }, [loadData])
   )
-
-  // Animate progress bar fill smoothly
-  useEffect(() => {
-    if (workStats) {
-      createProgressTiming(animatedProgress, workStats.progressPercent, isReduceMotion, 450).start()
-    }
-  }, [workStats, animatedProgress, isReduceMotion])
 
   // React to cross-tab calendar & work session changes immediately
   useEffect(() => {
@@ -748,7 +748,7 @@ export function CalendarScreen() {
               <View style={styles.briefcaseIconContainer}>
                 <TrackerIcon name="briefcase" size="xs" color={colors.success} />
               </View>
-              <Text style={styles.workBannerTitleText}>
+              <Text style={styles.workBannerTitleText} numberOfLines={1}>
                 Work Summary ({workStats.rangeLabel})
               </Text>
             </View>
@@ -761,6 +761,7 @@ export function CalendarScreen() {
               ]}
             >
               <Text
+                numberOfLines={1}
                 style={[
                   styles.workBannerBadgeText,
                   workStats.hasAnomalies
@@ -779,7 +780,7 @@ export function CalendarScreen() {
 
           {/* Hours breakdown row */}
           <View style={styles.workBannerHoursRow}>
-            <Text style={styles.workBannerHoursText}>
+            <Text style={styles.workBannerHoursText} numberOfLines={2}>
               Office: <Text style={styles.workBannerHoursBold}>{workStats.officeHours.toFixed(2)}h</Text>
               <Text style={styles.workBannerGoalText}> / {workStats.weeklyGoal.toFixed(1)}h</Text>
               {workStats.wfhHours > 0 ? (
@@ -793,26 +794,14 @@ export function CalendarScreen() {
             </Text>
           </View>
 
-          {/* Animated Completion Progress Bar */}
-          <View style={styles.workBannerProgressTrack}>
-            <Animated.View
-              style={[
-                styles.workBannerProgressFill,
-                {
-                  width: animatedProgress.interpolate({
-                    inputRange: [0, 100],
-                    outputRange: ['0%', '100%'],
-                    extrapolate: 'clamp',
-                  }),
-                  backgroundColor: workStats.hasAnomalies
-                    ? colors.warning
-                    : workStats.goalMet
-                      ? colors.success
-                      : colors.primary,
-                },
-              ]}
-            />
-          </View>
+          {/* Shared Wide Patterned Weekly Work Progress Bar */}
+          <WorkProgressBar
+            completedOfficeHours={Math.max(0, workStats.officeHours - workStats.currentOfficeHours)}
+            currentOfficeHours={workStats.currentOfficeHours}
+            weeklyGoal={workStats.weeklyGoal}
+            hasAnomalies={workStats.hasAnomalies}
+            showLegend={workStats.currentOfficeHours > 0}
+          />
           {workStats.hasAnomalies && workStats.anomalySummary ? (
             <Text style={[styles.workBannerWfhText, { color: colors.warning }]}>
               {workStats.anomalySummary}
@@ -1285,11 +1274,14 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.xs,
   },
   workBannerTitleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
+    flex: 1,
+    minWidth: 0,
   },
   briefcaseIconContainer: {
     padding: 3,
@@ -1300,6 +1292,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontSize: typography.xs.fontSize,
     fontWeight: '700',
     color: colors.text,
+    flexShrink: 1,
   },
   workBannerBadge: {
     paddingHorizontal: spacing.xs + 2,
@@ -1308,6 +1301,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface,
     borderColor: colors.borderMuted,
     borderWidth: 1,
+    flexShrink: 0,
   },
   workBannerBadgeSuccess: {
     backgroundColor: colors.successSubtle,
@@ -1325,10 +1319,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   workBannerHoursText: {
     fontSize: 11,
     color: colors.textMuted,
+    flex: 1,
+    minWidth: 0,
   },
   workBannerHoursBold: {
     fontWeight: '700',

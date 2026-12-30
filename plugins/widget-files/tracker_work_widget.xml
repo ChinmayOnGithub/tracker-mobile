@@ -1,198 +1,242 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/work_widget_container"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/work_widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@drawable/tracker_widget_bg"
-    android:padding="10dp">
+    android:layout_height="match_parent">
 
-    <!-- Header Row (Tapping header opens /work; refresh button syncs from server) -->
-    <LinearLayout
-        android:id="@+id/work_widget_header"
+    <ImageView
+        android:id="@+id/work_widget_bg_image"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:clickable="true"
-        android:focusable="true">
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY" />
 
-        <TextView
-            android:id="@+id/work_widget_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Work Hours"
-            android:textColor="#ff7557"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.04"
-            android:maxLines="1"
-            android:ellipsize="end" />
-
-        <TextView
-            android:id="@+id/work_widget_status_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
-            android:text="READY"
-            android:textColor="#9ba3af"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.06"
-            android:maxLines="1" />
-
-        <TextView
-            android:id="@+id/work_widget_refresh_button"
-            android:layout_width="wrap_content"
-            android:layout_height="22dp"
-            android:minWidth="28dp"
-            android:paddingStart="7dp"
-            android:paddingEnd="7dp"
-            android:gravity="center"
-            android:background="@drawable/tracker_widget_refresh_bg"
-            android:contentDescription="Sync work session status"
-            android:text="↻"
-            android:textColor="#d1d5db"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:clickable="true"
-            android:focusable="true" />
-    </LinearLayout>
-
-    <!-- Flexible Timer / Summary Card scales dynamically without pushing bottom buttons out -->
     <LinearLayout
-        android:id="@+id/work_widget_timer_card"
+        android:id="@+id/work_widget_container"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:minHeight="0dp"
-        android:layout_marginTop="5dp"
-        android:layout_marginBottom="5dp"
-        android:gravity="center_vertical"
+        android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="@drawable/tracker_widget_card_bg"
-        android:padding="7dp"
-        android:clickable="true"
-        android:focusable="true">
+        android:padding="10dp">
 
-        <Chronometer
-            android:id="@+id/work_widget_chronometer"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="#10b981"
-            android:textSize="20sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:visibility="gone" />
+        <!-- Main Hero Digits Card with Top-Right Refresh inside the card -->
+        <FrameLayout
+            android:id="@+id/work_widget_timer_card"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:minHeight="0dp"
+            android:clickable="true"
+            android:focusable="true">
 
-        <TextView
-            android:id="@+id/work_widget_hours_text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="0.00h today"
-            android:textColor="#f3f4f6"
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            <ImageView
+                android:id="@+id/work_widget_card_bg_image"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
 
-        <TextView
-            android:id="@+id/work_widget_subtitle"
+            <LinearLayout
+                android:id="@+id/work_widget_card_body"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingStart="10dp"
+                android:paddingEnd="36dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:id="@+id/work_widget_status_line"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="2dp"
+                    android:text=""
+                    android:textColor="#ff7557"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.06"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:visibility="gone" />
+
+                <Chronometer
+                    android:id="@+id/work_widget_chronometer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:textColor="#ff7557"
+                    android:textSize="32sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/work_widget_hours_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:text="00:00:00"
+                    android:textColor="#f8fafc"
+                    android:textSize="32sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <TextView
+                    android:id="@+id/work_widget_subtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center"
+                    android:text="Tap Start to track work"
+                    android:textColor="#94a3b8"
+                    android:textSize="11sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:id="@+id/work_widget_refresh_button"
+                android:layout_width="28dp"
+                android:layout_height="26dp"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="6dp"
+                android:layout_marginEnd="6dp"
+                android:contentDescription="Sync work session status"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/work_widget_refresh_bg_image"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY" />
+
+                <TextView
+                    android:id="@+id/work_widget_refresh_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:text="↻"
+                    android:textColor="#cbd5e1"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+        </FrameLayout>
+
+        <!-- Weekly Presence Label & Wide Patterned Bar matching WorkProgressBar -->
+        <LinearLayout
+            android:id="@+id/work_widget_weekly_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="Tap Start to track work"
-            android:textColor="#9ba3af"
-            android:textSize="11sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
-    </LinearLayout>
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
 
-    <!-- Weekly Total Progress Row -->
-    <LinearLayout
-        android:id="@+id/work_widget_weekly_row"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
+            <TextView
+                android:id="@+id/work_widget_weekly_label"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:text="Weekly Office Presence"
+                android:textColor="#94a3b8"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
 
-        <TextView
-            android:layout_width="0dp"
+            <TextView
+                android:id="@+id/work_widget_weekly_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="0.00h / 40.00h"
+                android:textColor="#f8fafc"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:maxLines="1" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/work_widget_patterned_bar"
+            android:layout_width="match_parent"
+            android:layout_height="14dp"
+            android:layout_marginTop="4dp"
+            android:contentDescription="Weekly work presence progress bar"
+            android:scaleType="fitXY" />
+
+        <!-- Direct Control Buttons (Always visible: Start / Pause / Resume / Finish) -->
+        <LinearLayout
+            android:id="@+id/work_widget_actions_row"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="THIS WEEK"
-            android:textColor="#6b7280"
-            android:textSize="9sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.08"
-            android:maxLines="1" />
+            android:layout_marginTop="7dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:visibility="visible">
 
-        <TextView
-            android:id="@+id/work_widget_weekly_text"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="0.00h / —"
-            android:textColor="#d1d5db"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:maxLines="1" />
+            <FrameLayout
+                android:id="@+id/work_widget_action_wrap"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:visibility="visible">
+
+                <ImageView
+                    android:id="@+id/work_widget_action_bg_image"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY" />
+
+                <TextView
+                    android:id="@+id/work_widget_action_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="Start, pause, or resume work timer"
+                    android:gravity="center"
+                    android:text="START WORK"
+                    android:textColor="#07140f"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/work_widget_finish_wrap"
+                android:layout_width="0dp"
+                android:layout_height="34dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/work_widget_finish_bg_image"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY" />
+
+                <TextView
+                    android:id="@+id/work_widget_finish_button"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="Finish active work session"
+                    android:gravity="center"
+                    android:text="FINISH"
+                    android:textColor="#ffffff"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </FrameLayout>
+        </LinearLayout>
     </LinearLayout>
-
-    <ProgressBar
-        android:id="@+id/work_widget_progress_bar"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="4dp"
-        android:layout_marginTop="3dp"
-        android:max="100"
-        android:progress="0"
-        android:progressTint="#10b981"
-        android:progressBackgroundTint="#222730" />
-
-    <!-- Direct Control Buttons (Always visible: Start / Pause / Resume / Finish without opening app) -->
-    <LinearLayout
-        android:id="@+id/work_widget_actions_row"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:visibility="visible">
-
-        <TextView
-            android:id="@+id/work_widget_action_button"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_weight="1"
-            android:background="@drawable/tracker_widget_btn_green"
-            android:contentDescription="Start, pause, or resume work timer"
-            android:gravity="center"
-            android:text="START WORK"
-            android:textColor="#07140f"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:visibility="visible" />
-
-        <TextView
-            android:id="@+id/work_widget_finish_button"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_weight="1"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/tracker_widget_btn_red"
-            android:contentDescription="Finish active work session"
-            android:gravity="center"
-            android:text="FINISH"
-            android:textColor="#ffffff"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:visibility="gone" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

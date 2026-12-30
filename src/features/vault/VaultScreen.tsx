@@ -20,6 +20,8 @@ import { Input } from '@/components/Input'
 import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon, type TrackerIconName } from '@/components/TrackerIcon'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { radius, spacing, typography } from '@/theme/tokens'
 import { SearchRepository } from '@/db/repository'
@@ -44,6 +46,7 @@ function getItemIcon(item: VaultItem): TrackerIconName {
 export function VaultScreen() {
   const db = useSQLiteContext()
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null)
   const [items, setItems] = useState<VaultItem[]>([])
   const [breadcrumbs, setBreadcrumbs] = useState<VaultBreadcrumb[]>([
@@ -312,7 +315,7 @@ export function VaultScreen() {
       <Modal
         visible={folderModalVisible}
         transparent
-        animationType="fade"
+        animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'fade')}
         onRequestClose={() => setFolderModalVisible(false)}
       >
         <View style={[styles.modalBackdrop, { backgroundColor: colors.scrim }]}>

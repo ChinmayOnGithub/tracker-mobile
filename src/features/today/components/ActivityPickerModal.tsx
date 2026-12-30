@@ -12,6 +12,8 @@ import type { ActivityTemplate } from '@/api/client'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { isAdhocTask } from '@/domain/activity'
 import { radius, spacing, typography } from '@/theme/tokens'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 
 interface ActivityPickerModalProps {
@@ -30,6 +32,7 @@ export function ActivityPickerModal({
   onNewCustomTask,
 }: ActivityPickerModalProps) {
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
   const [search, setSearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
@@ -71,7 +74,7 @@ export function ActivityPickerModal({
 
   return (
     <Modal
-      animationType="slide"
+      animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'slide')}
       transparent
       visible={visible}
       onRequestClose={onClose}

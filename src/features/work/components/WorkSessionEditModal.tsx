@@ -12,6 +12,8 @@ import {
 import { trackerApi, type WorkSession } from '@/api/client'
 import { Button } from '@/components/Button'
 import { TrackerIcon } from '@/components/TrackerIcon'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { layout, radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { appEvents } from '@/utils/events'
@@ -38,6 +40,7 @@ export function WorkSessionEditModal({
   onSaved,
 }: WorkSessionEditModalProps) {
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
 
   const [mode, setMode] = useState<'office' | 'wfh'>('office')
@@ -146,7 +149,7 @@ export function WorkSessionEditModal({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'slide')}
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>

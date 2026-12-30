@@ -7,10 +7,13 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { useTheme } from '@/theme/ThemeContext'
-import { radius, spacing } from '@/theme/tokens'
+import { md3Elevation, radius, spacing } from '@/theme/tokens'
+
+export type CardVariant = 'outlined' | 'elevated' | 'filled'
 
 export interface CardProps extends PropsWithChildren {
   style?: StyleProp<ViewStyle>
+  variant?: CardVariant
   onPress?: () => void
   disabled?: boolean
   accessibilityLabel?: string
@@ -20,12 +23,33 @@ export interface CardProps extends PropsWithChildren {
 export function Card({
   children,
   style,
+  variant = 'outlined',
   onPress,
   disabled,
   accessibilityLabel,
   accessibilityHint,
 }: CardProps) {
   const { colors } = useTheme()
+
+  const variantStyle: ViewStyle =
+    variant === 'elevated'
+      ? {
+          backgroundColor: colors.surfaceContainerLow,
+          borderColor: 'transparent',
+          borderWidth: 0,
+          ...md3Elevation.level1,
+          shadowColor: colors.shadow,
+        }
+      : variant === 'filled'
+        ? {
+            backgroundColor: colors.surfaceContainerHighest,
+            borderColor: 'transparent',
+            borderWidth: 0,
+          }
+        : {
+            backgroundColor: colors.surfaceContainer,
+            borderColor: colors.outlineVariant,
+          }
 
   if (onPress) {
     return (
@@ -38,10 +62,8 @@ export function Card({
         onPress={onPress}
         style={({ pressed }) => [
           styles.card,
-          {
-            backgroundColor: pressed ? colors.surfaceContainerHigh : colors.surfaceContainer,
-            borderColor: colors.outlineVariant,
-          },
+          variantStyle,
+          pressed && { backgroundColor: colors.surfaceContainerHigh },
           styles.interactive,
           disabled && styles.disabled,
           style,
@@ -55,14 +77,7 @@ export function Card({
   return (
     <View
       accessibilityLabel={accessibilityLabel}
-      style={[
-        styles.card,
-        {
-          backgroundColor: colors.surfaceContainer,
-          borderColor: colors.outlineVariant,
-        },
-        style,
-      ]}
+      style={[styles.card, variantStyle, style]}
     >
       {children}
     </View>

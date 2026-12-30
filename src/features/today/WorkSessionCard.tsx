@@ -27,6 +27,7 @@ import {
   isWeekend,
 } from '@/domain/work'
 import { detectWorkAnomalies } from '@/features/work/workSummary'
+import { WorkProgressBar } from '@/components/WorkProgressBar'
 import { useTheme } from '@/theme/ThemeContext'
 import { radius, spacing, typography, type ThemeColors } from '@/theme/tokens'
 import { fastCache } from '@/utils/dataCache'
@@ -53,6 +54,7 @@ import {
 interface WorkSessionCardProps {
   date: string
   onSelectDate?: (date: string) => void
+  defaultMode?: 'office' | 'wfh'
 }
 
 function to24hClock(value: string, format: '12h' | '24h'): string | null {
@@ -89,7 +91,7 @@ function getStoredSessionSeconds(s: WorkSession): number {
   return Math.max(0, (s.durationMinutes || 0) * 60)
 }
 
-export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
+export function WorkSessionCard({ date, onSelectDate, defaultMode = 'office' }: WorkSessionCardProps) {
   const { colors } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
   const router = useRouter()
@@ -115,7 +117,10 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
 
   // Configuration when starting / logging
   const [loggingType, setLoggingType] = useState<'timer' | 'manual'>('timer')
-  const [workMode, setWorkMode] = useState<'office' | 'wfh'>('office')
+  const [workMode, setWorkMode] = useState<'office' | 'wfh'>(defaultMode)
+  useEffect(() => {
+    if (!session) setWorkMode(defaultMode)
+  }, [defaultMode, session])
   const [inTime, setInTime] = useState<string>('')
   const [outTime, setOutTime] = useState<string>('')
   const [manualHours, setManualHours] = useState<string>('8.00')
@@ -123,7 +128,13 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(false)
   const [showSessionDetails, setShowSessionDetails] = useState(false)
 
-  const { settings: interactionSettings } = useInteractionSettings()
+  const { settings: interactionSettings, isReduceMotion, animationsEnabled } = useInteractionSettings()
+
+  const animateNextLayout = () => {
+    if (animationsEnabled && !isReduceMotion) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+    }
+  }
 
   useEffect(() => {
     if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true)
@@ -519,7 +530,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
   }
 
   const handleEditSession = (target: WorkSession) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+    animateNextLayout()
     setAdvancedOptionsOpen(true)
     setEditingSessionId(target.id)
     setWorkMode(target.mode)
@@ -755,10 +766,6 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       ? (getStoredSessionSeconds(activeWeeklySession) + (activeWeeklySession.status === 'ACTIVE' ? tickDeltaSec : 0)) / 3600
       : 0
   const completedOfficeHours = Math.max(0, weeklyOfficeHours - currentOfficeHours)
-  const completedBarWidth = weeklyGoal > 0 ? Math.min(100, (completedOfficeHours / weeklyGoal) * 100) : 0
-  const currentBarWidth = weeklyGoal > 0
-    ? Math.min(Math.max(0, 100 - completedBarWidth), (currentOfficeHours / weeklyGoal) * 100)
-    : 0
   const isGoalMet = weeklyOfficeHours >= weeklyGoal
   const weekAnomalies = detectWorkAnomalies(weekData?.weekSessions ?? [], weekData?.activeSession, tickDeltaSec)
 
@@ -1069,7 +1076,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
                       borderColor: colors.border,
                     }}
                   >
-                    <Text style={[styles.completedDetails, { textAlign: 'left' }]}>
+                    <Text style={[styles.completedDetails, { textAlign: 'left', flex: 1, minWidth: 0 }]} numberOfLines={1}>
                       {item.mode.toUpperCase()} • {formatHoursTwoDecimals(getStoredSessionSeconds(item) / 3600)}
                     </Text>
                     <Pressable
@@ -1133,7 +1140,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               </Pressable>
               <Pressable
                 onPress={() => {
-                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+                  animateNextLayout()
                   setLoggingType('manual')
                   setAdvancedOptionsOpen(true)
                 }}
@@ -1149,7 +1156,7 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
               accessibilityRole="button"
               accessibilityState={{ expanded: advancedOptionsOpen }}
               onPress={() => {
-                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+                animateNextLayout()
                 setAdvancedOptionsOpen(open => !open)
               }}
               style={styles.advancedToggle}
@@ -1246,37 +1253,31 @@ export function WorkSessionCard({ date, onSelectDate }: WorkSessionCardProps) {
       {/* Weekly Goal Progress Bar */}
       <View style={styles.weeklyProgressContainer}>
         <View style={styles.weeklyHeader}>
-          <Text style={styles.weeklyLabel}>Weekly Office Presence</Text>
+          <Text style={[styles.weeklyLabel, { flexShrink: 1 }]} numberOfLines={1}>
+            Weekly Office Presence
+          </Text>
           <Text style={styles.weeklyValue}>
             {formatHoursTwoDecimals(weeklyOfficeHours)} / {formatHoursTwoDecimals(weeklyGoal)}
           </Text>
         </View>
 
-        <View style={styles.progressBarTrack}>
-          <View style={[styles.progressBarFill, { width: `${completedBarWidth}%` }]}>
-            {Array.from({ length: 40 }, (_, index) => <View key={`done-${index}`} style={[styles.progressStripe, { left: index * 14 }]} />)}
-          </View>
-          {currentOfficeHours > 0 && (
-            <View style={[styles.progressBarCurrentFill, { left: `${completedBarWidth}%`, width: `${currentBarWidth}%` }]}>
-              {Array.from({ length: 24 }, (_, index) => <View key={`ongoing-${index}`} style={[styles.progressStripe, { left: index * 14 }]} />)}
-            </View>
-          )}
-        </View>
-        <View style={styles.progressLegend}>
-          <View style={styles.progressLegendItem}>
-            <View style={[styles.progressLegendDot, { backgroundColor: colors.success }]} />
-            <Text style={styles.weeklyStatusText}>Completed</Text>
-          </View>
-          {currentOfficeHours > 0 && (
-            <View style={styles.progressLegendItem}>
-              <View style={[styles.progressLegendDot, { backgroundColor: colors.primary }]} />
-              <Text style={styles.weeklyStatusText}>Ongoing session</Text>
-            </View>
-          )}
-        </View>
+        <WorkProgressBar
+          completedOfficeHours={completedOfficeHours}
+          currentOfficeHours={currentOfficeHours}
+          weeklyGoal={weeklyGoal}
+          hasAnomalies={weekAnomalies.hasAnomalies}
+          showLegend
+        />
 
         <View style={styles.weeklyFooter}>
-          <Text style={[styles.weeklyStatusText, weekAnomalies.hasAnomalies && { color: colors.warning }]}>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.weeklyStatusText,
+              { flex: 1, minWidth: 0 },
+              weekAnomalies.hasAnomalies && { color: colors.warning },
+            ]}
+          >
             {weekAnomalies.hasAnomalies && isGoalMet
               ? 'Target reached (review >24h anomaly)'
               : isGoalMet

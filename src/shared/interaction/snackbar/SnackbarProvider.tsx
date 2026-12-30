@@ -39,7 +39,7 @@ const SnackbarContext = createContext<SnackbarContextValue>({
 
 export function SnackbarProvider({ children }: { children: React.ReactNode }) {
   const { colors } = useTheme()
-  const { settings, isReduceMotion } = useInteractionSettings()
+  const { settings, isReduceMotion, animationsEnabled } = useInteractionSettings()
   const insets = useSafeAreaInsets()
 
   const [current, setCurrent] = useState<ActiveSnackbar | null>(null)
@@ -57,13 +57,13 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
 
   const dismissSnackbar = useCallback(() => {
     clearTimer()
-    createSheetTiming(animValue, 0, isReduceMotion).start(({ finished }) => {
+    createSheetTiming(animValue, 0, isReduceMotion, animationsEnabled).start(({ finished }) => {
       if (finished) {
         setCurrent(null)
         setUndoing(false)
       }
     })
-  }, [animValue, clearTimer, isReduceMotion])
+  }, [animValue, clearTimer, isReduceMotion, animationsEnabled])
 
   const showSnackbar = useCallback(
     (options: SnackbarOptions) => {
@@ -74,7 +74,7 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
       setUndoing(false)
       setCurrent({ ...options, id })
       animValue.setValue(0)
-      createSheetTiming(animValue, 1, isReduceMotion).start()
+      createSheetTiming(animValue, 1, isReduceMotion, animationsEnabled).start()
 
       timerRef.current = setTimeout(() => {
         if (seqRef.current === id) {
@@ -87,6 +87,7 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
       clearTimer,
       dismissSnackbar,
       isReduceMotion,
+      animationsEnabled,
       settings.undoDurationSeconds,
     ]
   )
@@ -128,7 +129,7 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
                 {
                   translateY: animValue.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [isReduceMotion ? 0 : 18, 0],
+                    outputRange: [!animationsEnabled || isReduceMotion ? 0 : 18, 0],
                   }),
                 },
               ],
@@ -139,12 +140,12 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
             style={[
               styles.bar,
               {
-                backgroundColor: colors.surfaceRaised,
-                borderColor: colors.border,
+                backgroundColor: colors.surfaceContainerHigh,
+                borderColor: colors.outlineVariant,
               },
             ]}
           >
-            <Text style={[styles.message, { color: colors.text }]} numberOfLines={2}>
+            <Text style={[styles.message, { color: colors.onSurface }]} numberOfLines={2}>
               {current.message}
             </Text>
             {current.onUndo ? (

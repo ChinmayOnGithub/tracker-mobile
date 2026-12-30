@@ -469,6 +469,16 @@ export const trackerApi = {
     })
   },
 
+  async deleteWeight(id: string) {
+    return performFetch<{ deleted: boolean }>(
+      `/api/mobile/v1/weight?id=${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+        retries: 0,
+      }
+    )
+  },
+
   async createTemplate(input: CreateTemplateInput) {
     return performFetch<{ template: ActivityTemplate }>('/api/mobile/v1/activities/templates', {
       method: 'POST',

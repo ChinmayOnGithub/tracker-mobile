@@ -35,7 +35,7 @@ export function MoreModulesSheet({
 }: MoreModulesSheetProps) {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
-  const { isReduceMotion } = useInteractionSettings()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
   const [rendered, setRendered] = useState(visible)
   const [comingSoonMessage, setComingSoonMessage] = useState<string | null>(null)
@@ -52,9 +52,9 @@ export function MoreModulesSheet({
       pendingDestinationRef.current = null
       setRendered(true)
       setComingSoonMessage(null)
-      createSheetTiming(slideAnim, 1, isReduceMotion).start()
+      createSheetTiming(slideAnim, 1, isReduceMotion, animationsEnabled).start()
     } else if (rendered) {
-      createSheetTiming(slideAnim, 0, isReduceMotion).start(({ finished }) => {
+      createSheetTiming(slideAnim, 0, isReduceMotion, animationsEnabled).start(({ finished }) => {
         if (finished) {
           setRendered(false)
           setComingSoonMessage(null)
@@ -66,7 +66,7 @@ export function MoreModulesSheet({
         }
       })
     }
-  }, [visible, rendered, slideAnim, isReduceMotion])
+  }, [visible, rendered, slideAnim, isReduceMotion, animationsEnabled])
 
   useEffect(() => {
     return () => {
@@ -106,10 +106,13 @@ export function MoreModulesSheet({
     outputRange: [0, 1],
   })
 
-  const sheetTranslateY = slideAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [340, 0],
-  })
+  const sheetTranslateY =
+    !animationsEnabled || isReduceMotion
+      ? 0
+      : slideAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: [340, 0],
+        })
 
   return (
     <Modal

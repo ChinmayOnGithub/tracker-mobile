@@ -28,6 +28,8 @@ import { TrackerIcon } from '@/components/TrackerIcon'
 import { LogRepository, OutboxRepository, TemplateRepository } from '@/db/repository'
 import { withSafeTransaction } from '@/db/transaction'
 import { filterPersistentActivities } from '@/domain/activity'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import {
   layout,
@@ -121,6 +123,7 @@ export function ActivitiesScreen() {
 
   // Modals & action menu state
   const { colors: themeColors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const styles = useMemo(() => createStyles(themeColors), [themeColors])
   const [modalVisible, setModalVisible] = useState(false)
   const [starterPickerVisible, setStarterPickerVisible] = useState(false)
@@ -806,7 +809,7 @@ export function ActivitiesScreen() {
       <Modal
         visible={!!menuTemplate}
         transparent
-        animationType="fade"
+        animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'fade')}
         onRequestClose={() => setMenuTemplate(null)}
       >
         <Pressable
@@ -942,7 +945,7 @@ export function ActivitiesScreen() {
       <Modal
         visible={starterPickerVisible}
         transparent
-        animationType="slide"
+        animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'slide')}
         onRequestClose={() => setStarterPickerVisible(false)}
       >
         <View style={[styles.starterOverlay, { backgroundColor: themeColors.scrim }]}>

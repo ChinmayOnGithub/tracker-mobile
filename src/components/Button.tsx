@@ -48,14 +48,14 @@ export function Button({
   accessibilityHint,
 }: ButtonProps) {
   const { colors } = useTheme()
-  const { isReduceMotion } = useInteractionSettings()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const [scaleAnim] = useState(() => new Animated.Value(1))
   const isDisabled = disabled || loading
 
   const animatePress = (toValue: number) => {
     Animated.timing(scaleAnim, {
       toValue,
-      duration: getEffectiveDuration(MOTION_DURATIONS.fast, isReduceMotion),
+      duration: getEffectiveDuration(MOTION_DURATIONS.fast, isReduceMotion, animationsEnabled),
       easing: MOTION_EASINGS.standard,
       useNativeDriver: true,
     }).start()
@@ -118,7 +118,7 @@ export function Button({
         disabled={isDisabled}
         onPress={onPress}
         onPressIn={() => {
-          if (!isDisabled) animatePress(getEffectivePressScale(isReduceMotion))
+          if (!isDisabled) animatePress(getEffectivePressScale(isReduceMotion, animationsEnabled))
         }}
         onPressOut={() => animatePress(1)}
         style={({ pressed }) => [

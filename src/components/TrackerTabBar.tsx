@@ -115,6 +115,7 @@ export function TrackerTabBar({
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.82}
+                maxFontSizeMultiplier={1.3}
                 style={[
                   styles.label,
                   styles.searchLabel,
@@ -159,6 +160,7 @@ export function TrackerTabBar({
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.3}
               style={[styles.label, { color: labelColor }]}
             >
               {tab.label}
@@ -187,8 +189,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   iconIndicator: {
-    paddingHorizontal: 11,
-    paddingVertical: 3,
+    minWidth: 44,
+    height: 28,
+    paddingHorizontal: 10,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',

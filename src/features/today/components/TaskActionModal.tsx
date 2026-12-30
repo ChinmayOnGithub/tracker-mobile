@@ -11,6 +11,8 @@ import type { TaskOccurrence } from '@/domain/timeline'
 import { MobileCompletionService } from '@/domain/completion'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { radius, spacing, typography } from '@/theme/tokens'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 
 interface TaskActionModalProps {
@@ -35,6 +37,7 @@ export function TaskActionModal({
   onRePostpone,
 }: TaskActionModalProps) {
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
   const [valueInput, setValueInput] = useState<string>('')
 
@@ -78,7 +81,7 @@ export function TaskActionModal({
 
   return (
     <Modal
-      animationType="fade"
+      animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'fade')}
       transparent
       visible={visible}
       onRequestClose={onClose}

@@ -18,6 +18,8 @@ import {
   type LeaveType,
 } from '@/api/client'
 import { TrackerIcon } from '@/components/TrackerIcon'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { radius, spacing, typography } from '@/theme/tokens'
 import { addDays, todayYmd } from '@/utils/date'
@@ -58,6 +60,7 @@ function calcDays(startStr: string, endStr: string): number {
 
 export function LeaveModal({ visible, onClose, onLeaveChanged }: LeaveModalProps) {
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const today = todayYmd()
   const currentYear = new Date().getFullYear()
 
@@ -217,7 +220,12 @@ export function LeaveModal({ visible, onClose, onLeaveChanged }: LeaveModalProps
   const styles = React.useMemo(() => createStyles(colors), [colors])
 
   return (
-    <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
+    <Modal
+      animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'slide')}
+      transparent
+      visible={visible}
+      onRequestClose={onClose}
+    >
       <Pressable onPress={onClose} style={styles.overlay}>
         <Pressable onPress={(e) => e.stopPropagation()} style={styles.sheet}>
           {/* Header */}

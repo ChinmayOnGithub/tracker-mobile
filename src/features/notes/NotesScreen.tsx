@@ -21,6 +21,8 @@ import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { radius, spacing, typography } from '@/theme/tokens'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { fastCache } from '@/utils/dataCache'
 import { appEvents } from '@/utils/events'
@@ -38,6 +40,7 @@ import {
 export function NotesScreen() {
   const db = useSQLiteContext()
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
   const [notes, setNotes] = useState<NoteItem[]>([])
   const [search, setSearch] = useState('')
@@ -330,7 +333,7 @@ export function NotesScreen() {
 
       {/* Create / Edit Note Modal */}
       <Modal
-        animationType="slide"
+        animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'slide')}
         transparent
         visible={modalVisible}
         onRequestClose={() => setModalVisible(false)}

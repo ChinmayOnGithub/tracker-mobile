@@ -15,9 +15,15 @@ import { radius, spacing, typography } from '@/theme/tokens'
 
 interface JournalWidgetCardProps {
   date: string
+  showMoodBadge?: boolean
+  showPreview?: boolean
 }
 
-export function JournalWidgetCard({ date }: JournalWidgetCardProps) {
+export function JournalWidgetCard({
+  date,
+  showMoodBadge = true,
+  showPreview = true,
+}: JournalWidgetCardProps) {
   const { colors } = useTheme()
   
   const MOOD_EMOJIS: Record<string, { emoji: string; label: string; color: string }> = {
@@ -81,7 +87,7 @@ export function JournalWidgetCard({ date }: JournalWidgetCardProps) {
 
           {loading ? (
             <ActivityIndicator color={colors.textMuted} size="small" />
-          ) : moodInfo ? (
+          ) : showMoodBadge && moodInfo ? (
             <View
               style={[
                 styles.moodBadge,
@@ -101,15 +107,17 @@ export function JournalWidgetCard({ date }: JournalWidgetCardProps) {
           )}
         </View>
 
-        {snippet ? (
-          <Text numberOfLines={2} style={styles.snippetText}>
-            “{snippet}”
-          </Text>
-        ) : (
-          <Text style={styles.emptyText}>
-            Capture what went well today, lessons learned, or daily gratitude.
-          </Text>
-        )}
+        {showPreview ? (
+          snippet ? (
+            <Text numberOfLines={2} style={styles.snippetText}>
+              “{snippet}”
+            </Text>
+          ) : (
+            <Text style={styles.emptyText}>
+              Capture what went well today, lessons learned, or daily gratitude.
+            </Text>
+          )
+        ) : null}
       </Pressable>
     </Card>
   )

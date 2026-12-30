@@ -6,7 +6,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -311,8 +316,8 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 val work = snapshot.optJSONObject("work") ?: return Triple("IDLE", null, null)
                 val rawStatus = work.optString("status", if (work.optBoolean("isActive", false)) "ACTIVE" else "IDLE")
                 val status = if (isStaleDay && rawStatus != "ACTIVE" && rawStatus != "PAUSED") "IDLE" else rawStatus
-                val sessionId = work.optString("activeSessionId", "").takeIf { it.isNotEmpty() }
-                val version = work.optLong("activeSessionVersion", -1L).takeIf { it > 0L }
+                val sessionId = work.optString("sessionId", "").ifEmpty { work.optString("activeSessionId", "") }.takeIf { it.isNotEmpty() }
+                val version = work.optLong("sessionVersion", -1L).let { if (it > 0L) it else work.optLong("activeSessionVersion", -1L) }.takeIf { it > 0L }
                 Triple(status, sessionId, version)
             } catch (_: Exception) {
                 Triple("IDLE", null, null)
@@ -446,21 +451,124 @@ class WorkWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun formatDurationDigits(totalSec: Long): String {
+            val safe = totalSec.coerceAtLeast(0L)
+            val hrs = safe / 3600L
+            val mins = (safe % 3600L) / 60L
+            val secs = safe % 60L
+            return String.format(Locale.US, "%02d:%02d:%02d", hrs, mins, secs)
+        }
+
+        private fun drawPatternedProgressBar(
+            context: Context,
+            widthPx: Int,
+            heightPx: Int,
+            completedFraction: Float,
+            ongoingFraction: Float,
+            palette: WidgetThemePalette
+        ): Bitmap {
+            val w = widthPx.coerceAtLeast(48)
+            val h = heightPx.coerceAtLeast(10)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val radiusPx = h / 2f
+            val trackRect = RectF(0f, 0f, w.toFloat(), h.toFloat())
+            val clipPath = Path().apply {
+                addRoundRect(trackRect, radiusPx, radiusPx, Path.Direction.CW)
+            }
+
+            val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.trackBg
+                style = Paint.Style.FILL
+            }
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.trackBorder
+                style = Paint.Style.STROKE
+                strokeWidth = dpToPx(context, 1).coerceAtLeast(1).toFloat()
+            }
+            canvas.drawPath(clipPath, trackPaint)
+
+            canvas.save()
+            canvas.clipPath(clipPath)
+
+            val compEnd = (w * completedFraction.coerceIn(0f, 1f))
+            val ongoingEnd = (compEnd + w * ongoingFraction.coerceIn(0f, 1f - completedFraction.coerceIn(0f, 1f)))
+
+            if (compEnd > 0.5f) {
+                val greenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = palette.success
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRoundRect(RectF(0f, 0f, compEnd, h.toFloat()), radiusPx, radiusPx, greenPaint)
+            }
+
+            if (ongoingEnd > compEnd + 0.5f) {
+                val primaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = palette.primary
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRoundRect(RectF(compEnd, 0f, ongoingEnd, h.toFloat()), radiusPx, radiusPx, primaryPaint)
+            }
+
+            // Diagonal 35deg translucent white candy stripes matching WorkSessionCard
+            if (ongoingEnd > 1f) {
+                canvas.save()
+                canvas.clipRect(0f, 0f, ongoingEnd, h.toFloat())
+                val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(62, 255, 255, 255)
+                    style = Paint.Style.FILL
+                }
+                val stripeW = dpToPx(context, 5).coerceAtLeast(3).toFloat()
+                val step = dpToPx(context, 13).coerceAtLeast(8).toFloat()
+                val slant = h * 0.7f
+                var x = -slant
+                while (x < ongoingEnd + slant) {
+                    val stripePath = Path().apply {
+                        moveTo(x, h.toFloat())
+                        lineTo(x + stripeW, h.toFloat())
+                        lineTo(x + stripeW + slant, 0f)
+                        lineTo(x + slant, 0f)
+                        close()
+                    }
+                    canvas.drawPath(stripePath, stripePaint)
+                    x += step
+                }
+                canvas.restore()
+            }
+
+            canvas.restore()
+            canvas.drawPath(clipPath, borderPaint)
+            return bmp
+        }
+
         private fun renderEmptyWorkState(
+            context: Context,
             views: RemoteViews,
             subtitle: String,
-            badge: String,
-            isCompactW: Boolean
+            statusNote: String?,
+            isCompactW: Boolean,
+            barW: Int,
+            barH: Int,
+            palette: WidgetThemePalette
         ) {
             views.setChronometer(R.id.work_widget_chronometer, SystemClock.elapsedRealtime(), null, false)
             views.setViewVisibility(R.id.work_widget_chronometer, View.GONE)
             views.setViewVisibility(R.id.work_widget_hours_text, View.VISIBLE)
-            views.setTextViewText(R.id.work_widget_status_badge, badge)
-            views.setTextColor(R.id.work_widget_status_badge, Color.parseColor("#9ba3af"))
-            views.setTextViewText(R.id.work_widget_hours_text, if (isCompactW) "0.00h" else "0.00h today")
+            if (!statusNote.isNullOrEmpty()) {
+                views.setViewVisibility(R.id.work_widget_status_line, View.VISIBLE)
+                views.setTextViewText(R.id.work_widget_status_line, statusNote)
+                views.setTextColor(R.id.work_widget_status_line, palette.warning)
+            } else {
+                views.setViewVisibility(R.id.work_widget_status_line, View.GONE)
+            }
+            views.setTextViewText(R.id.work_widget_hours_text, "00:00:00")
+            views.setTextColor(R.id.work_widget_hours_text, palette.textMuted)
             views.setTextViewText(R.id.work_widget_subtitle, subtitle)
-            views.setTextViewText(R.id.work_widget_weekly_text, "0.00h / —")
-            views.setProgressBar(R.id.work_widget_progress_bar, 100, 0, false)
+            views.setTextViewText(R.id.work_widget_weekly_text, if (isCompactW) "0.00h" else "0.00h / 40.00h")
+            views.setImageViewBitmap(
+                R.id.work_widget_patterned_bar,
+                drawPatternedProgressBar(context, barW, barH, 0f, 0f, palette)
+            )
         }
 
         private fun buildWorkActionPendingIntent(
@@ -494,40 +602,64 @@ class WorkWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int
         ) {
+            val palette = loadWidgetThemePalette(context)
             val views = RemoteViews(context.packageName, R.layout.tracker_work_widget)
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220)
             val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 160)
 
-            val isCompactH = minHeightDp < 140
-            val isVeryCompactH = minHeightDp < 110
+            val isCompactH = minHeightDp < 135
+            val isVeryCompactH = minHeightDp < 105
             val isCompactW = minWidthDp < 190
-            val isTall = minHeightDp >= 200
+            val isTall = minHeightDp >= 195
 
-            // Dynamic responsive spacing & font sizing so controls ALWAYS stay visible inside the box
-            val outerPad = dpToPx(context, if (isVeryCompactH) 6 else if (isCompactH) 8 else if (isTall) 12 else 10)
-            val cardPad = dpToPx(context, if (isVeryCompactH) 4 else if (isCompactH) 6 else if (isTall) 10 else 7)
-            val btnHeight = dpToPx(context, if (isVeryCompactH) 28 else if (isCompactH) 31 else 34)
+            // Dynamic responsive spacing & big hero digit sizing matching WorkSessionCard
+            val outerPad = dpToPx(context, if (isVeryCompactH) 6 else if (isCompactH) 8 else 10)
+            val cardPadH = dpToPx(context, if (isVeryCompactH) 8 else 10)
+            val cardPadV = dpToPx(context, if (isVeryCompactH) 4 else if (isCompactH) 6 else 8)
+            val widgetWpx = dpToPx(context, minWidthDp.coerceIn(140, 580))
+            val widgetHpx = dpToPx(context, minHeightDp.coerceIn(96, 480))
+            val barWidthPx = dpToPx(context, (minWidthDp - 20).coerceIn(140, 560))
+            val barHeightPx = dpToPx(context, if (isTall) 16 else 14)
+
+            // Apply live Material 3 / Light / Dark / Wallpaper palette surfaces
+            views.setImageViewBitmap(
+                R.id.work_widget_bg_image,
+                drawRoundedCardBitmap(context, widgetWpx, widgetHpx, 18, palette.background, palette.outerBorder, 1)
+            )
+            views.setImageViewBitmap(
+                R.id.work_widget_card_bg_image,
+                drawRoundedCardBitmap(context, barWidthPx, (widgetHpx * 0.55f).toInt().coerceAtLeast(64), 12, palette.cardBackground, palette.cardBorder, 1)
+            )
+            views.setImageViewBitmap(
+                R.id.work_widget_refresh_bg_image,
+                drawRoundedCardBitmap(context, dpToPx(context, 28), dpToPx(context, 26), 8, palette.refreshBg, palette.cardBorder, 1)
+            )
+            views.setTextColor(R.id.work_widget_refresh_text, palette.text)
+            views.setTextColor(R.id.work_widget_subtitle, palette.textMuted)
+            views.setTextColor(R.id.work_widget_weekly_label, palette.textMuted)
+            views.setTextColor(R.id.work_widget_weekly_text, palette.text)
+
             views.setViewPadding(R.id.work_widget_container, outerPad, outerPad, outerPad, outerPad)
-            views.setViewPadding(R.id.work_widget_timer_card, cardPad, cardPad, cardPad, cardPad)
+            views.setViewPadding(R.id.work_widget_card_body, cardPadH, cardPadV, dpToPx(context, 36), cardPadV)
 
-            views.setTextViewTextSize(R.id.work_widget_title, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 11f else if (isTall) 14f else 13f)
-            views.setTextViewText(R.id.work_widget_title, if (isCompactW) "Work" else "Work Hours")
-            views.setTextViewTextSize(R.id.work_widget_status_badge, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 9f else 10f)
-            views.setTextViewTextSize(R.id.work_widget_chronometer, TypedValue.COMPLEX_UNIT_SP, if (isVeryCompactH) 15f else if (isCompactH) 17f else if (isTall) 24f else 20f)
-            views.setTextViewTextSize(R.id.work_widget_hours_text, TypedValue.COMPLEX_UNIT_SP, if (isVeryCompactH) 14f else if (isCompactH) 16f else if (isTall) 22f else 18f)
-            views.setTextViewTextSize(R.id.work_widget_subtitle, TypedValue.COMPLEX_UNIT_SP, if (isTall) 12f else 10.5f)
+            val heroTextSp = if (isVeryCompactH) 22f else if (isCompactH) 28f else if (isTall) 36f else 32f
+            views.setTextViewTextSize(R.id.work_widget_chronometer, TypedValue.COMPLEX_UNIT_SP, heroTextSp)
+            views.setTextViewTextSize(R.id.work_widget_hours_text, TypedValue.COMPLEX_UNIT_SP, heroTextSp)
+            views.setTextViewTextSize(R.id.work_widget_subtitle, TypedValue.COMPLEX_UNIT_SP, if (isTall) 11.5f else 10.5f)
+            views.setTextViewTextSize(R.id.work_widget_weekly_label, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 9.5f else 10.5f)
+            views.setTextViewText(
+                R.id.work_widget_weekly_label,
+                if (isCompactW) "Office Week" else "Weekly Office Presence"
+            )
             views.setTextViewTextSize(R.id.work_widget_action_button, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 10f else 11f)
             views.setTextViewTextSize(R.id.work_widget_finish_button, TypedValue.COMPLEX_UNIT_SP, if (isCompactW) 10f else 11f)
-            views.setInt(R.id.work_widget_action_button, "setHeight", btnHeight)
-            views.setInt(R.id.work_widget_finish_button, "setHeight", btnHeight)
 
-            views.setViewVisibility(R.id.work_widget_subtitle, if (minHeightDp < 155) View.GONE else View.VISIBLE)
+            views.setViewVisibility(R.id.work_widget_subtitle, if (isVeryCompactH) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.work_widget_weekly_row, if (isVeryCompactH) View.GONE else View.VISIBLE)
-            views.setViewVisibility(R.id.work_widget_progress_bar, if (minHeightDp < 120) View.GONE else View.VISIBLE)
-            // Control buttons must ALWAYS be visible across supported widget sizes
+            views.setViewVisibility(R.id.work_widget_patterned_bar, View.VISIBLE)
             views.setViewVisibility(R.id.work_widget_actions_row, View.VISIBLE)
-            views.setViewVisibility(R.id.work_widget_action_button, View.VISIBLE)
+            views.setViewVisibility(R.id.work_widget_action_wrap, View.VISIBLE)
 
             val prefs = context.getSharedPreferences(PREF_STORAGE, Context.MODE_PRIVATE)
             val snapshotJsonStr = prefs.getString(KEY_SNAPSHOT, null)
@@ -565,37 +697,48 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         val liveElapsedSeconds = elapsedSeconds + driftSeconds
                         val baseDailyHours = if (isStaleDay && status == "IDLE") 0.0 else work.optDouble("dailyTotalHours", elapsedSeconds / 3600.0)
                         val liveDailyHours = if (status == "ACTIVE") baseDailyHours + (driftSeconds / 3600.0) else baseDailyHours
-                        val baseWeeklyHours = work.optDouble("weeklyTotalHours", 0.0)
-                        val liveWeeklyHours = if (status == "ACTIVE") baseWeeklyHours + (driftSeconds / 3600.0) else baseWeeklyHours
-                        val weeklyGoal = work.optDouble("weeklyGoal", 0.0)
+                        val baseWeeklyOffice = work.optDouble("weeklyOfficeHours", work.optDouble("weeklyTotalHours", 0.0))
+                        val isOfficeSession = mode == "OFFICE" && (status == "ACTIVE" || status == "PAUSED")
+                        val liveWeeklyOffice = if (status == "ACTIVE" && mode == "OFFICE") {
+                            baseWeeklyOffice + (driftSeconds / 3600.0)
+                        } else {
+                            baseWeeklyOffice
+                        }
+                        val currentOfficeHours = if (isOfficeSession) (liveElapsedSeconds / 3600.0) else 0.0
+                        val completedOfficeHours = (liveWeeklyOffice - currentOfficeHours).coerceAtLeast(0.0)
+                        val weeklyGoal = work.optDouble("weeklyGoal", 40.0).let { if (it > 0.0) it else 40.0 }
 
                         val isSyncOld = lastSyncMs > 0L && status == "ACTIVE" && (nowMs - lastSyncMs) > STALE_THRESHOLD_MS
                         val isStale = syncError == "NETWORK_ERROR" || syncError == "AUTH_EXPIRED" || isSyncOld
 
-                        val badgeText = when {
-                            syncError == "AUTH_EXPIRED" -> "SIGN IN"
-                            isStale && status == "ACTIVE" -> if (isCompactW) "STALE" else "LIVE • STALE"
-                            isStale -> if (isCompactW) "STALE" else "$status • STALE"
-                            status == "ACTIVE" && mode.isNotEmpty() -> if (isCompactW) "LIVE" else "LIVE • $mode"
-                            status == "PAUSED" && mode.isNotEmpty() -> if (isCompactW) "PAUSED" else "PAUSED • $mode"
-                            status == "COMPLETED" && mode.isNotEmpty() -> if (isCompactW) "DONE" else "DONE • $mode"
-                            else -> "READY"
+                        val statusLabel: String? = when {
+                            syncError == "AUTH_EXPIRED" -> "SIGN IN REQUIRED"
+                            isStale && status == "ACTIVE" -> "LIVE • OFFLINE"
+                            isStale -> "$status • OFFLINE"
+                            status == "ACTIVE" && mode.isNotEmpty() -> "ACTIVE • $mode"
+                            status == "PAUSED" && mode.isNotEmpty() -> "PAUSED • $mode"
+                            status == "COMPLETED" && mode.isNotEmpty() -> "COMPLETED • $mode"
+                            else -> null
                         }
-                        views.setTextViewText(R.id.work_widget_status_badge, badgeText)
-                        views.setTextColor(
-                            R.id.work_widget_status_badge,
-                            when {
-                                syncError == "AUTH_EXPIRED" || syncError == "NETWORK_ERROR" -> Color.parseColor("#f59e0b")
-                                status == "ACTIVE" -> Color.parseColor("#10b981")
-                                status == "PAUSED" -> Color.parseColor("#f59e0b")
-                                status == "COMPLETED" -> Color.parseColor("#38bdf8")
-                                else -> Color.parseColor("#9ba3af")
-                            }
-                        )
+                        if (statusLabel != null) {
+                            views.setViewVisibility(R.id.work_widget_status_line, View.VISIBLE)
+                            views.setTextViewText(R.id.work_widget_status_line, statusLabel)
+                            views.setTextColor(
+                                R.id.work_widget_status_line,
+                                when {
+                                    syncError == "AUTH_EXPIRED" || syncError == "NETWORK_ERROR" -> palette.warning
+                                    status == "ACTIVE" -> palette.primary
+                                    status == "PAUSED" -> palette.warning
+                                    else -> palette.success
+                                }
+                            )
+                        } else {
+                            views.setViewVisibility(R.id.work_widget_status_line, View.GONE)
+                        }
 
                         val staleNote = when {
                             syncError == "AUTH_EXPIRED" -> "Session expired • Tap to sign in"
-                            isStale && lastSyncMs > 0L -> "Offline • Synced ${formatShortTime(lastSyncMs)}"
+                            isStale && lastSyncMs > 0L -> "Synced ${formatShortTime(lastSyncMs)} • Offline"
                             isStale -> "Offline • Cached data"
                             else -> null
                         }
@@ -603,58 +746,75 @@ class WorkWidgetProvider : AppWidgetProvider() {
                         if (status == "ACTIVE" && syncError != "AUTH_EXPIRED") {
                             val baseElapsedRealtime = SystemClock.elapsedRealtime() - (liveElapsedSeconds * 1000L)
                             views.setChronometer(R.id.work_widget_chronometer, baseElapsedRealtime, null, true)
+                            views.setTextColor(R.id.work_widget_chronometer, palette.primary)
                             views.setViewVisibility(R.id.work_widget_chronometer, View.VISIBLE)
                             views.setViewVisibility(R.id.work_widget_hours_text, View.GONE)
                             views.setTextViewText(
                                 R.id.work_widget_subtitle,
-                                staleNote ?: String.format(Locale.US, "%.2fh logged today • Running", liveDailyHours)
+                                staleNote ?: String.format(Locale.US, "%.2fh tracked today", liveDailyHours)
                             )
                         } else {
                             views.setChronometer(R.id.work_widget_chronometer, SystemClock.elapsedRealtime(), null, false)
                             views.setViewVisibility(R.id.work_widget_chronometer, View.GONE)
                             views.setViewVisibility(R.id.work_widget_hours_text, View.VISIBLE)
-                            views.setTextViewText(
-                                R.id.work_widget_hours_text,
-                                if (isCompactW) String.format(Locale.US, "%.2fh", liveDailyHours) else String.format(Locale.US, "%.2fh today", liveDailyHours)
-                            )
-                            views.setTextViewText(
-                                R.id.work_widget_subtitle,
-                                staleNote ?: when {
-                                    status == "PAUSED" -> "Paused • Tap Resume or Finish"
-                                    status == "COMPLETED" -> "Day completed • Tap Start for another"
-                                    isStaleDay -> "New day • Tap Start to track"
-                                    else -> "Tap Start to track work"
+                            when (status) {
+                                "PAUSED" -> {
+                                    views.setTextViewText(R.id.work_widget_hours_text, formatDurationDigits(liveElapsedSeconds))
+                                    views.setTextColor(R.id.work_widget_hours_text, palette.warning)
+                                    views.setTextViewText(
+                                        R.id.work_widget_subtitle,
+                                        staleNote ?: String.format(Locale.US, "%.2fh tracked today", liveDailyHours)
+                                    )
                                 }
-                            )
+                                "COMPLETED" -> {
+                                    views.setTextViewText(R.id.work_widget_hours_text, String.format(Locale.US, "%.2fh", liveDailyHours))
+                                    views.setTextColor(R.id.work_widget_hours_text, palette.success)
+                                    views.setTextViewText(
+                                        R.id.work_widget_subtitle,
+                                        staleNote ?: "Logged today • Tap Start for another"
+                                    )
+                                }
+                                else -> {
+                                    views.setTextViewText(R.id.work_widget_hours_text, "00:00:00")
+                                    views.setTextColor(R.id.work_widget_hours_text, palette.textMuted)
+                                    views.setTextViewText(
+                                        R.id.work_widget_subtitle,
+                                        staleNote ?: if (isStaleDay) "New day • Tap Start to track" else "Tap Start to track work"
+                                    )
+                                }
+                            }
                         }
 
-                        val progressPercent = if (weeklyGoal > 0.0) {
-                            ((liveWeeklyHours / weeklyGoal) * 100.0).toInt().coerceIn(0, 100)
-                        } else {
-                            0
-                        }
+                        val compFrac = (completedOfficeHours / weeklyGoal).toFloat().coerceIn(0f, 1f)
+                        val curFrac = (currentOfficeHours / weeklyGoal).toFloat().coerceIn(0f, (1f - compFrac).coerceAtLeast(0f))
                         views.setTextViewText(
                             R.id.work_widget_weekly_text,
-                            if (weeklyGoal > 0.0) String.format(Locale.US, "%.2fh / %.2fh", liveWeeklyHours, weeklyGoal) else String.format(Locale.US, "%.2fh / —", liveWeeklyHours)
+                            String.format(Locale.US, "%.2fh / %.2fh", liveWeeklyOffice, weeklyGoal)
                         )
-                        views.setProgressBar(R.id.work_widget_progress_bar, 100, progressPercent, false)
+                        views.setImageViewBitmap(
+                            R.id.work_widget_patterned_bar,
+                            drawPatternedProgressBar(context, barWidthPx, barHeightPx, compFrac, curFrac, palette)
+                        )
                     } else {
-                        renderEmptyWorkState(views, "Tap Start to track work", "READY", isCompactW)
+                        renderEmptyWorkState(context, views, "Tap Start to track work", null, isCompactW, barWidthPx, barHeightPx, palette)
                     }
                 } catch (_: Exception) {
-                    renderEmptyWorkState(views, "Tap to open Work Tracker", "TRACKER", isCompactW)
+                    renderEmptyWorkState(context, views, "Tap to open Work Tracker", null, isCompactW, barWidthPx, barHeightPx, palette)
                 }
             } else {
                 renderEmptyWorkState(
+                    context,
                     views,
                     if (syncError == "UNAUTHENTICATED" || syncError == "AUTH_EXPIRED") "Sign in to sync work data" else "Open Tracker to sync work data",
-                    if (isCompactW) "SYNC" else "SYNC NEEDED",
-                    isCompactW
+                    if (syncError == "AUTH_EXPIRED") "SIGN IN REQUIRED" else null,
+                    isCompactW,
+                    barWidthPx,
+                    barHeightPx,
+                    palette
                 )
             }
 
-            // Route header and timer-card taps directly to the Work Analytics screen (/work).
-            // Leave the outer container clickable-free so action and refresh buttons stay isolated.
+            // Route card taps directly to Work Tracker (/work); keep refresh & action buttons separate.
             val openWorkIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tracker:///work")).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -664,7 +824,6 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 openWorkIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.work_widget_header, openPendingIntent)
             views.setOnClickPendingIntent(R.id.work_widget_timer_card, openPendingIntent)
 
             // Refresh button fetches authoritative server state directly
@@ -673,19 +832,29 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 buildWorkActionPendingIntent(context, appWidgetId, 3, "refresh", null, null)
             )
 
+            val btnHpx = dpToPx(context, 34)
+            val halfBtnW = (barWidthPx / 2).coerceAtLeast(80)
+
             // Action button executes directly in background via broadcast receiver (does not open app)
             when (currentStatus) {
                 "ACTIVE" -> {
                     views.setTextViewText(R.id.work_widget_action_button, "PAUSE")
-                    views.setInt(R.id.work_widget_action_button, "setBackgroundResource", R.drawable.tracker_widget_btn_amber)
+                    views.setImageViewBitmap(
+                        R.id.work_widget_action_bg_image,
+                        drawRoundedCardBitmap(context, halfBtnW, btnHpx, 10, palette.warning, palette.warning, 0)
+                    )
                     views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#1a1002"))
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,
                         buildWorkActionPendingIntent(context, appWidgetId, 1, "pause", activeSessionId, activeSessionVersion)
                     )
 
-                    views.setViewVisibility(R.id.work_widget_finish_button, View.VISIBLE)
-                    views.setInt(R.id.work_widget_finish_button, "setBackgroundResource", R.drawable.tracker_widget_btn_red)
+                    views.setViewVisibility(R.id.work_widget_finish_wrap, View.VISIBLE)
+                    views.setImageViewBitmap(
+                        R.id.work_widget_finish_bg_image,
+                        drawRoundedCardBitmap(context, halfBtnW, btnHpx, 10, palette.danger, palette.danger, 0)
+                    )
+                    views.setTextColor(R.id.work_widget_finish_button, Color.WHITE)
                     views.setTextViewText(R.id.work_widget_finish_button, if (isCompactW) "STOP" else "FINISH")
                     views.setOnClickPendingIntent(
                         R.id.work_widget_finish_button,
@@ -694,15 +863,22 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 }
                 "PAUSED" -> {
                     views.setTextViewText(R.id.work_widget_action_button, "RESUME")
-                    views.setInt(R.id.work_widget_action_button, "setBackgroundResource", R.drawable.tracker_widget_btn_green)
+                    views.setImageViewBitmap(
+                        R.id.work_widget_action_bg_image,
+                        drawRoundedCardBitmap(context, halfBtnW, btnHpx, 10, palette.success, palette.success, 0)
+                    )
                     views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#07140f"))
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,
                         buildWorkActionPendingIntent(context, appWidgetId, 1, "resume", activeSessionId, activeSessionVersion)
                     )
 
-                    views.setViewVisibility(R.id.work_widget_finish_button, View.VISIBLE)
-                    views.setInt(R.id.work_widget_finish_button, "setBackgroundResource", R.drawable.tracker_widget_btn_red)
+                    views.setViewVisibility(R.id.work_widget_finish_wrap, View.VISIBLE)
+                    views.setImageViewBitmap(
+                        R.id.work_widget_finish_bg_image,
+                        drawRoundedCardBitmap(context, halfBtnW, btnHpx, 10, palette.danger, palette.danger, 0)
+                    )
+                    views.setTextColor(R.id.work_widget_finish_button, Color.WHITE)
                     views.setTextViewText(R.id.work_widget_finish_button, if (isCompactW) "STOP" else "FINISH")
                     views.setOnClickPendingIntent(
                         R.id.work_widget_finish_button,
@@ -711,13 +887,16 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 }
                 else -> {
                     views.setTextViewText(R.id.work_widget_action_button, if (isCompactW) "START" else "START WORK")
-                    views.setInt(R.id.work_widget_action_button, "setBackgroundResource", R.drawable.tracker_widget_btn_green)
-                    views.setTextColor(R.id.work_widget_action_button, Color.parseColor("#07140f"))
+                    views.setImageViewBitmap(
+                        R.id.work_widget_action_bg_image,
+                        drawRoundedCardBitmap(context, barWidthPx, btnHpx, 10, palette.primary, palette.primary, 0)
+                    )
+                    views.setTextColor(R.id.work_widget_action_button, palette.onPrimary)
                     views.setOnClickPendingIntent(
                         R.id.work_widget_action_button,
                         buildWorkActionPendingIntent(context, appWidgetId, 1, "start", null, null)
                     )
-                    views.setViewVisibility(R.id.work_widget_finish_button, View.GONE)
+                    views.setViewVisibility(R.id.work_widget_finish_wrap, View.GONE)
                 }
             }
 

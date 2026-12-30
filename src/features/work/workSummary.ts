@@ -3,6 +3,28 @@ import { calculateSessionHours, getWeekDates, isWeekend } from '@/domain/work'
 
 export const MAX_HOURS_PER_DAY_THRESHOLD = 24
 
+export function computeWorkProgressSegments(
+  completedOfficeHours: number,
+  currentOfficeHours: number,
+  weeklyGoal: number
+): { completedPercent: number; currentPercent: number; totalPercent: number } {
+  if (!Number.isFinite(weeklyGoal) || weeklyGoal <= 0) {
+    return { completedPercent: 0, currentPercent: 0, totalPercent: 0 }
+  }
+  const safeCompleted = Math.max(0, Number.isFinite(completedOfficeHours) ? completedOfficeHours : 0)
+  const safeCurrent = Math.max(0, Number.isFinite(currentOfficeHours) ? currentOfficeHours : 0)
+  const completedPercent = Math.min(100, (safeCompleted / weeklyGoal) * 100)
+  const currentPercent = Math.min(
+    Math.max(0, 100 - completedPercent),
+    (safeCurrent / weeklyGoal) * 100
+  )
+  return {
+    completedPercent,
+    currentPercent,
+    totalPercent: Math.min(100, completedPercent + currentPercent),
+  }
+}
+
 export function formatWeekRangeLabel(startDate: string, endDate: string): string {
   const [startYear, startMonth, startDay] = startDate.split('-').map(Number)
   const [endYear, endMonth, endDay] = endDate.split('-').map(Number)

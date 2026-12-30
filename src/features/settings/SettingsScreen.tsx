@@ -69,10 +69,17 @@ type SubpageKey =
   | 'security'
   | null
 
-function useSettingsSync(settingsRepo: SettingsRepository) {
+function useSettingsSync(
+  settingsRepo: SettingsRepository,
+  onSyncAnimations?: (enabled: boolean) => void
+) {
   const [settings, setSettings] = useState<TrackerMobileSettings>(SETTINGS_DEFAULTS)
   const [saveState, setSaveState] = useState<SettingsSaveState>('idle')
   const [saveError, setSaveError] = useState<string | null>(null)
+  const onSyncAnimationsRef = useRef(onSyncAnimations)
+  useEffect(() => {
+    onSyncAnimationsRef.current = onSyncAnimations
+  }, [onSyncAnimations])
 
   const queueRef = useRef<SettingsSyncQueue | null>(null)
   if (queueRef.current == null) {
@@ -102,6 +109,9 @@ function useSettingsSync(settingsRepo: SettingsRepository) {
       const q = queueRef.current!
       const cached = await settingsRepo.getCached()
       await q.reconcileFromServer(cached)
+      if (cached?.appearance?.animations) {
+        onSyncAnimationsRef.current?.(cached.appearance.animations !== 'off')
+      }
 
       const stale = await settingsRepo.isStale()
       if (!forceNetwork && !stale) return
@@ -109,6 +119,9 @@ function useSettingsSync(settingsRepo: SettingsRepository) {
       try {
         const { settings: remote } = await trackerApi.getSettings()
         await q.reconcileFromServer(remote)
+        if (remote?.appearance?.animations) {
+          onSyncAnimationsRef.current?.(remote.appearance.animations !== 'off')
+        }
       } catch (err) {
         console.warn('[SettingsScreen] getSettings failed, using cache:', err)
       }
@@ -133,13 +146,21 @@ export function SettingsScreen() {
   const { user, logout } = useAuth()
   const { isPro, refreshEntitlements } = useEntitlements()
   const { mode, setMode, accent, setAccent, colors, dynamicColorsAvailable } = useTheme()
-  const { settings: interaction, updateInteraction } = useInteractionSettings()
+  const { settings: interaction, isReduceMotion, animationsEnabled, osReduceMotion, updateInteraction } = useInteractionSettings()
+  const animationMode: ReduceMotionMode =
+    !animationsEnabled || !interaction.animationsEnabled || interaction.reduceMotion === 'on'
+      ? 'off'
+      : interaction.reduceMotion === 'off'
+        ? 'on'
+        : 'system'
   const db = useSQLiteContext()
   const outboxRepo = useMemo(() => new OutboxRepository(db), [db])
   const settingsRepo = useMemo(() => new SettingsRepository(db), [db])
 
   const { settings, saveState, saveError, retryFailed, refresh, patch } =
-    useSettingsSync(settingsRepo)
+    useSettingsSync(settingsRepo, (enabled) => {
+      void updateInteraction({ animationsEnabled: enabled })
+    })
 
   const [activeSubpage, setActiveSubpage] = useState<SubpageKey>(null)
   const [pendingCount, setPendingCount] = useState(0)
@@ -337,7 +358,7 @@ export function SettingsScreen() {
         <SettingsRow
           icon="zap"
           title="Interaction"
-          subtitle={`Haptics ${interaction.hapticFeedback ? 'on' : 'off'} · Motion ${interaction.reduceMotion}`}
+          subtitle={`Haptics ${interaction.hapticFeedback ? 'on' : 'off'} · Animations ${animationMode}`}
           onPress={() => setActiveSubpage('interaction')}
         />
         <SettingsRow
@@ -427,7 +448,7 @@ export function SettingsScreen() {
       <Modal
         visible={activeSubpage !== null}
         transparent
-        animationType="fade"
+        animationType={!animationsEnabled || isReduceMotion ? 'none' : 'fade'}
         onRequestClose={() => setActiveSubpage(null)}
       >
         <View style={[styles.modalOverlay, { backgroundColor: colors.scrim }]}>
@@ -608,17 +629,6 @@ export function SettingsScreen() {
                       )
                     })}
                   </View>
-
-                  <View style={styles.switchRow}>
-                    <Text style={[styles.switchLabel, { color: colors.text }]}>Animations</Text>
-                    <Switch
-                      value={settings.appearance.animations === 'on'}
-                      onValueChange={(v) =>
-                        void patch({ appearance: { animations: v ? 'on' : 'off' } })
-                      }
-                      trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
-                    />
-                  </View>
                 </>
               ) : null}
 
@@ -626,8 +636,8 @@ export function SettingsScreen() {
                 <>
                   <View style={styles.switchRow}>
                     <View style={{ flex: 1, paddingRight: 12 }}>
-                      <Text style={[styles.switchLabel, { color: colors.text }]}>Haptic feedback</Text>
-                      <Text style={[styles.bodyText, { color: colors.textMuted }]}>Feedback for important actions</Text>
+                      <Text style={[styles.switchLabel, { color: colors.onSurface }]}>Haptic feedback</Text>
+                      <Text style={[styles.bodyText, { color: colors.onSurfaceVariant }]}>Feedback for important actions</Text>
                     </View>
                     <Switch
                       value={interaction.hapticFeedback}
@@ -636,34 +646,50 @@ export function SettingsScreen() {
                           if (next) HapticsService.triggerAction('toggleSetting')
                         })
                       }}
-                      trackColor={{ false: colors.surfaceRaised, true: colors.primary }}
+                      trackColor={{ false: colors.surfaceContainerHigh, true: colors.primary }}
                     />
                   </View>
 
-                  <Text style={[styles.subLabel, { color: colors.textMuted }]}>REDUCE MOTION</Text>
+                  <Text style={[styles.subLabel, { color: colors.onSurfaceVariant }]}>ANIMATIONS</Text>
                   <View style={styles.row}>
-                    {(['system', 'on', 'off'] as ReduceMotionMode[]).map((rm) => {
-                      const active = interaction.reduceMotion === rm
+                    {(['system', 'on', 'off'] as const).map((choice) => {
+                      const active = animationMode === choice
                       return (
                         <TouchableOpacity
-                          key={rm}
+                          key={choice}
                           onPress={() => {
                             HapticsService.triggerAction('toggleSetting')
-                            void updateInteraction({ reduceMotion: rm })
+                            if (choice === 'off') {
+                              void updateInteraction({ reduceMotion: 'on', animationsEnabled: false })
+                              void patch({ appearance: { animations: 'off' } })
+                            } else if (choice === 'on') {
+                              void updateInteraction({ reduceMotion: 'off', animationsEnabled: true })
+                              void patch({ appearance: { animations: 'on' } })
+                            } else {
+                              void updateInteraction({ reduceMotion: 'system', animationsEnabled: true })
+                              void patch({ appearance: { animations: 'on' } })
+                            }
                           }}
                           style={[
                             styles.chip,
-                            { backgroundColor: colors.surfaceRaised, borderColor: colors.border },
+                            { backgroundColor: colors.surfaceContainerHigh, borderColor: colors.outline },
                             active && { backgroundColor: colors.primary, borderColor: colors.primary },
                           ]}
                         >
-                          <Text style={[styles.chipText, { color: active ? colors.white : colors.textMuted }]}>
-                            {rm === 'system' ? 'System' : rm === 'on' ? 'On' : 'Off'}
+                          <Text style={[styles.chipText, { color: active ? colors.onPrimary : colors.onSurfaceVariant }]}>
+                            {choice === 'system' ? 'System' : choice === 'on' ? 'On' : 'Off'}
                           </Text>
                         </TouchableOpacity>
                       )
                     })}
                   </View>
+                  <Text style={[styles.bodyText, { color: colors.onSurfaceVariant }]}>
+                    {animationMode === 'system'
+                      ? `System: follows Android device animation setting (currently ${osReduceMotion ? 'off' : 'on'}).`
+                      : animationMode === 'on'
+                        ? 'On: always plays smooth transitions across tabs, sheets, and controls.'
+                        : 'Off: disables all transitions and animations app-wide.'}
+                  </Text>
 
                   <View style={styles.switchRow}>
                     <View style={{ flex: 1, paddingRight: 12 }}>

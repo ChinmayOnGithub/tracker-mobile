@@ -48,9 +48,12 @@ const {
   resolveReduceMotion,
   setInteractionSettingsSnapshot,
 } = await import('@/shared/interaction/interactionSettings')
-const { getEffectiveDuration, getEffectivePressScale, MOTION_DURATIONS } = await import(
-  '@/shared/interaction/motion'
-)
+const {
+  getEffectiveDuration,
+  getEffectivePressScale,
+  getModalAnimationType,
+  MOTION_DURATIONS,
+} = await import('@/shared/interaction/motion')
 const { dispatchIdempotentNotificationAction } = await import('@/services/workNotifications')
 
 describe('Android Polish: Motion, Haptics, Interaction Settings & Notification Guards', () => {
@@ -128,8 +131,14 @@ describe('Android Polish: Motion, Haptics, Interaction Settings & Notification G
 
     expect(getEffectiveDuration(MOTION_DURATIONS.emphasized, true)).toBe(MOTION_DURATIONS.reducedFade)
     expect(getEffectiveDuration(MOTION_DURATIONS.emphasized, false)).toBe(280)
+    expect(getEffectiveDuration(MOTION_DURATIONS.emphasized, false, false)).toBe(0)
+    expect(getEffectiveDuration(MOTION_DURATIONS.slow, true, false)).toBe(0)
     expect(getEffectivePressScale(true)).toBe(1.0)
     expect(getEffectivePressScale(false)).toBe(0.96)
+    expect(getEffectivePressScale(false, false)).toBe(1.0)
+    expect(getModalAnimationType(false, true, 'slide')).toBe('slide')
+    expect(getModalAnimationType(true, true, 'slide')).toBe('none')
+    expect(getModalAnimationType(false, false, 'fade')).toBe('none')
   })
 
   it('deduplicates rapid duplicate notification action taps', async () => {

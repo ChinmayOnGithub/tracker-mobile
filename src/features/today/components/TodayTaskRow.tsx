@@ -193,6 +193,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   contentCol: {
     flex: 1,
+    minWidth: 0,
     gap: spacing.xs,
   },
   titleRow: {
@@ -206,6 +207,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     lineHeight: typography.sm.lineHeight,
     fontWeight: '600',
     color: colors.text,
+    flexShrink: 1,
   },
   titleDone: {
     textDecorationLine: 'line-through',

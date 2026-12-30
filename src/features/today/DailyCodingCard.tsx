@@ -34,14 +34,23 @@ export function DailyCodingCard({ platform = 'leetcode', date: _date }: DailyCod
   useEffect(() => {
     // Default POTD representation for rapid instant render
     const timer = setTimeout(() => {
-      setProblem({
-        title: 'Daily Coding Challenge',
-        difficulty: 'Medium',
-        url: 'https://leetcode.com/problemset/all/',
-        topic: 'Algorithms',
-      })
+      if (platform === 'gfg') {
+        setProblem({
+          title: 'GeeksforGeeks Problem of the Day',
+          difficulty: 'Medium',
+          url: 'https://www.geeksforgeeks.org/problem-of-the-day',
+          topic: 'DSA',
+        })
+      } else {
+        setProblem({
+          title: 'LeetCode Daily Challenge',
+          difficulty: 'Medium',
+          url: 'https://leetcode.com/problemset/all/',
+          topic: 'Algorithms',
+        })
+      }
       setLoading(false)
-    }, 100)
+    }, 60)
 
     return () => clearTimeout(timer)
   }, [platform])

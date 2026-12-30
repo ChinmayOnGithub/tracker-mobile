@@ -17,6 +17,7 @@ export type UndoDurationSeconds = 3 | 5 | 8
 export interface InteractionSettings {
   hapticFeedback: boolean
   reduceMotion: ReduceMotionMode
+  animationsEnabled: boolean
   keepScreenAwakeOnTimer: boolean
   confirmBeforeFinishWork: boolean
   undoDurationSeconds: UndoDurationSeconds
@@ -27,6 +28,7 @@ export interface InteractionSettings {
 export const DEFAULT_INTERACTION_SETTINGS: InteractionSettings = {
   hapticFeedback: true,
   reduceMotion: 'system',
+  animationsEnabled: true,
   keepScreenAwakeOnTimer: false,
   confirmBeforeFinishWork: false,
   undoDurationSeconds: 5,
@@ -37,6 +39,7 @@ export const DEFAULT_INTERACTION_SETTINGS: InteractionSettings = {
 const STORAGE_KEYS: Record<keyof InteractionSettings, string> = {
   hapticFeedback: 'tracker.interaction.hapticFeedback',
   reduceMotion: 'tracker.interaction.reduceMotion',
+  animationsEnabled: 'tracker.interaction.animationsEnabled',
   keepScreenAwakeOnTimer: 'tracker.interaction.keepScreenAwakeOnTimer',
   confirmBeforeFinishWork: 'tracker.interaction.confirmBeforeFinishWork',
   undoDurationSeconds: 'tracker.interaction.undoDurationSeconds',
@@ -96,6 +99,10 @@ export function parseInteractionSettings(
         ? DEFAULT_INTERACTION_SETTINGS.hapticFeedback
         : stored.hapticFeedback === 'true',
     reduceMotion,
+    animationsEnabled:
+      stored.animationsEnabled == null
+        ? DEFAULT_INTERACTION_SETTINGS.animationsEnabled
+        : stored.animationsEnabled === 'true',
     keepScreenAwakeOnTimer:
       stored.keepScreenAwakeOnTimer == null
         ? DEFAULT_INTERACTION_SETTINGS.keepScreenAwakeOnTimer
@@ -116,6 +123,8 @@ export function parseInteractionSettings(
 export interface InteractionContextValue {
   settings: InteractionSettings
   isReduceMotion: boolean
+  animationsEnabled: boolean
+  osReduceMotion: boolean
   isLoaded: boolean
   updateInteraction: (patch: Partial<InteractionSettings>) => Promise<void>
 }
@@ -123,6 +132,8 @@ export interface InteractionContextValue {
 const InteractionContext = createContext<InteractionContextValue>({
   settings: DEFAULT_INTERACTION_SETTINGS,
   isReduceMotion: false,
+  animationsEnabled: true,
+  osReduceMotion: false,
   isLoaded: false,
   updateInteraction: async () => {},
 })
@@ -203,16 +214,19 @@ export function InteractionProvider({ children }: { children: React.ReactNode })
     []
   )
 
-  const isReduceMotion = resolveReduceMotion(settings, osReduceMotion)
+  const isReduceMotion =
+    !settings.animationsEnabled || resolveReduceMotion(settings, osReduceMotion)
 
   const value = useMemo<InteractionContextValue>(
     () => ({
       settings,
       isReduceMotion,
+      animationsEnabled: settings.animationsEnabled,
+      osReduceMotion,
       isLoaded,
       updateInteraction,
     }),
-    [settings, isReduceMotion, isLoaded, updateInteraction]
+    [settings, isReduceMotion, osReduceMotion, isLoaded, updateInteraction]
   )
 
   return React.createElement(InteractionContext.Provider, { value }, children)

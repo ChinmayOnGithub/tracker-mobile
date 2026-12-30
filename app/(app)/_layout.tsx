@@ -2,9 +2,11 @@ import { Redirect, Stack } from 'expo-router'
 import { useAuth } from '@/auth/AuthProvider'
 import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
 
 export default function AppLayout() {
   const { isLoading, isAuthenticated } = useAuth()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
 
   if (isLoading) {
     return (
@@ -18,5 +20,12 @@ export default function AppLayout() {
     return <Redirect href="/(auth)/login" />
   }
 
-  return <Stack screenOptions={{ headerShown: false }} />
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        animation: !animationsEnabled || isReduceMotion ? 'none' : 'default',
+      }}
+    />
+  )
 }

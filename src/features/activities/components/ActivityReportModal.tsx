@@ -23,6 +23,8 @@ import {
   type ThemeColors,
 } from '@/theme/tokens'
 import { useTheme } from '@/theme/ThemeContext'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import {
   buildActivityHeatmapGrid,
   buildActivityReportSummary,
@@ -82,6 +84,7 @@ export function ActivityReportModal({
 }: ActivityReportModalProps) {
   const db = useSQLiteContext()
   const { colors, isDark } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
 
   const logRepo = useMemo(() => new LogRepository(db), [db])
@@ -187,7 +190,7 @@ export function ActivityReportModal({
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'slide')}
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>

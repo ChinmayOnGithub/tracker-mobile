@@ -116,7 +116,9 @@ export const MORE_MODULES: readonly MoreModuleItem[] = [
     label: 'Weight',
     description: 'Bodyweight trends',
     icon: 'weight',
-    implemented: false,
+    implemented: true,
+    destination: { kind: 'stack', route: '/(app)/weight' },
+    activeSegment: 'weight',
   },
   {
     id: 'leave',

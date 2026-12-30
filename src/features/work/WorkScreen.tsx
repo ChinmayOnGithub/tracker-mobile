@@ -16,6 +16,7 @@ import { InlineNotice } from '@/components/InlineNotice'
 import { LoadingState } from '@/components/LoadingState'
 import { Screen } from '@/components/Screen'
 import { TrackerIcon } from '@/components/TrackerIcon'
+import { WorkProgressBar } from '@/components/WorkProgressBar'
 import { trackerApi, type WorkSession, type WorkSessionResponse } from '@/api/client'
 import { ContributionHeatmap } from '@/components/ContributionHeatmap'
 import type { HeatmapCell } from '@/features/activities/activity-report'
@@ -616,19 +617,21 @@ export function WorkScreen() {
           {/* Authoritative Current Week Summary Banner */}
           <Card style={styles.weekBannerCard}>
             <View style={styles.weekBannerHeader}>
-              <View>
+              <View style={{ flexShrink: 0 }}>
                 <Text style={styles.kpiLabel}>TOTAL HOURS THIS WEEK</Text>
                 <Text style={[styles.weekBannerValue, { color: colors.primary }]}>
                   {formatHoursTwoDecimals(currentWeek.totalHours)}
                 </Text>
               </View>
               <View style={styles.weekBannerRight}>
-                <Text style={styles.weekBannerOfficeGoal}>
+                <Text style={styles.weekBannerOfficeGoal} numberOfLines={1}>
                   Office {formatHoursTwoDecimals(currentWeek.officeHours)} / {formatHoursTwoDecimals(currentWeek.weeklyGoal)}
                 </Text>
                 <Text
+                  numberOfLines={2}
                   style={[
                     styles.kpiSub,
+                    { textAlign: 'right' },
                     currentWeek.hasAnomalies && { color: colors.warning },
                   ]}
                 >
@@ -643,21 +646,26 @@ export function WorkScreen() {
                 </Text>
               </View>
             </View>
-            <View style={styles.weekProgressTrack}>
-              <View
-                style={[
-                  styles.weekProgressFill,
-                  {
-                    width: `${currentWeek.progressPercent}%`,
-                    backgroundColor: currentWeek.hasAnomalies
-                      ? colors.warning
-                      : currentWeek.goalMet
-                        ? colors.success
-                        : colors.primary,
-                  },
-                ]}
-              />
-            </View>
+            {(() => {
+              const active = summary?.activeSession
+              const ongoingOffice =
+                active &&
+                (active.status === 'ACTIVE' || active.status === 'PAUSED') &&
+                active.mode === 'office'
+                  ? getAuthoritativeSessionHours(active) +
+                    (active.status === 'ACTIVE' ? activeTickDeltaSec / 3600 : 0)
+                  : 0
+              const completedOffice = Math.max(0, currentWeek.officeHours - ongoingOffice)
+              return (
+                <WorkProgressBar
+                  completedOfficeHours={completedOffice}
+                  currentOfficeHours={ongoingOffice}
+                  weeklyGoal={currentWeek.weeklyGoal}
+                  hasAnomalies={currentWeek.hasAnomalies}
+                  showLegend
+                />
+              )
+            })()}
           </Card>
 
           {/* KPI Summary Cards Grid */}
@@ -1094,6 +1102,7 @@ function createStyles(colors: ThemeColors) {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'flex-end',
+      flexWrap: 'wrap',
       gap: spacing.sm,
     },
     weekBannerValue: {
@@ -1104,7 +1113,8 @@ function createStyles(colors: ThemeColors) {
     weekBannerRight: {
       alignItems: 'flex-end',
       gap: 2,
-      flexShrink: 1,
+      flex: 1,
+      minWidth: 0,
     },
     weekBannerOfficeGoal: {
       fontSize: 12,

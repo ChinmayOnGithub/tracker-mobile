@@ -3,6 +3,8 @@ import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'reac
 import { TrackerIcon, type TrackerIconName } from '@/components/TrackerIcon'
 import { useTheme } from '@/theme/ThemeContext'
 import { layout, radius, spacing, typography } from '@/theme/tokens'
+import { useInteractionSettings } from '../interactionSettings'
+import { getModalAnimationType } from '../motion'
 import { HapticsService } from '../haptics'
 
 export interface LongPressMenuItem {
@@ -29,6 +31,7 @@ export function LongPressMenuModal({
   onClose,
 }: LongPressMenuModalProps) {
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
 
   useEffect(() => {
     if (visible) {
@@ -40,7 +43,7 @@ export function LongPressMenuModal({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'fade')}
       onRequestClose={onClose}
     >
       <Pressable style={[styles.overlay, { backgroundColor: colors.scrim }]} onPress={onClose}>

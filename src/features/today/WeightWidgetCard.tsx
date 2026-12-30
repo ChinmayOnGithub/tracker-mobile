@@ -6,6 +6,8 @@ import { Input } from '@/components/Input'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { trackerApi, type WeightRecord } from '@/api/client'
 import { radius, spacing, typography } from '@/theme/tokens'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { fastCache } from '@/utils/dataCache'
 import { appEvents } from '@/utils/events'
@@ -13,14 +15,22 @@ import { appEvents } from '@/utils/events'
 interface WeightWidgetCardProps {
   date: string
   onWeightLogged?: () => void
+  showTrendBadge?: boolean
+  defaultHistoryExpanded?: boolean
 }
 
-export function WeightWidgetCard({ date, onWeightLogged }: WeightWidgetCardProps) {
+export function WeightWidgetCard({
+  date,
+  onWeightLogged,
+  showTrendBadge = true,
+  defaultHistoryExpanded = false,
+}: WeightWidgetCardProps) {
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const styles = useMemo(() => createStyles(colors), [colors])
   const [records, setRecords] = useState<WeightRecord[]>([])
   const [loading, setLoading] = useState(true)
-  const [showHistory, setShowHistory] = useState(false)
+  const [showHistory, setShowHistory] = useState(defaultHistoryExpanded)
   const [modalOpen, setModalOpen] = useState(false)
   const [weightInput, setWeightInput] = useState('')
   const [notesInput, setNotesInput] = useState('')
@@ -49,6 +59,10 @@ export function WeightWidgetCard({ date, onWeightLogged }: WeightWidgetCardProps
   useEffect(() => {
     void loadWeight()
   }, [loadWeight])
+
+  useEffect(() => {
+    setShowHistory(defaultHistoryExpanded)
+  }, [defaultHistoryExpanded])
 
   useEffect(() => {
     return appEvents.on('weight:changed', () => {
@@ -101,7 +115,7 @@ export function WeightWidgetCard({ date, onWeightLogged }: WeightWidgetCardProps
           <View style={styles.titleGroup}>
             <TrackerIcon name="weight" size="sm" color={colors.primary} />
             <Text style={styles.title}>Weight</Text>
-            {netChange !== null && (
+            {showTrendBadge && netChange !== null && (
               <View
                 style={[
                   styles.trendBadge,
@@ -204,7 +218,7 @@ export function WeightWidgetCard({ date, onWeightLogged }: WeightWidgetCardProps
 
       {/* Quick Entry Modal with Quick-Adjust Steps */}
       <Modal
-        animationType="slide"
+        animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'slide')}
         onRequestClose={() => setModalOpen(false)}
         transparent
         visible={modalOpen}

@@ -17,6 +17,7 @@ const ACCENT_KEY = 'tracker.theme.accent'
 
 interface NativeDynamicColorModule {
   getDynamicColors?: (isDark: boolean) => Promise<AndroidDynamicColorTokens | null>
+  setWidgetTheme?: (themeJson: string) => Promise<boolean>
 }
 
 export interface ThemeContextValue {
@@ -151,6 +152,36 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }),
     [mode, resolvedMode, accent, dynamicTokens, isLoaded, dynamicColorsAvailable, setMode, setAccent]
   )
+
+  useEffect(() => {
+    if (!isLoaded || Platform.OS !== 'android') return
+    const mod = NativeModules?.TrackerWidgetModule as NativeDynamicColorModule | undefined
+    if (!mod?.setWidgetTheme) return
+
+    const c = value.colors
+    const payload = JSON.stringify({
+      mode,
+      accent,
+      isDark: value.isDark,
+      background: c.background,
+      cardBackground: c.surfaceContainer,
+      cardBorder: c.outlineVariant,
+      outerBorder: c.outlineVariant,
+      refreshBg: c.surfaceContainerHigh,
+      trackBg: c.surfaceContainerHigh,
+      trackBorder: c.outlineVariant,
+      text: c.onSurface,
+      textMuted: c.onSurfaceVariant,
+      primary: c.primary,
+      onPrimary: c.onPrimary,
+      secondaryContainer: c.secondaryContainer,
+      onSecondaryContainer: c.onSecondaryContainer,
+      success: c.success,
+      warning: c.warning,
+      danger: c.error,
+    })
+    void mod.setWidgetTheme(payload).catch(() => {})
+  }, [isLoaded, mode, accent, value.isDark, value.colors])
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }

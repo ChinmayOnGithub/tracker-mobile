@@ -38,7 +38,14 @@ import { TodayTaskRow } from './components/TodayTaskRow'
 import { TaskActionModal } from './components/TaskActionModal'
 import { QuickTaskAddBar } from './components/QuickTaskAddBar'
 import { CalendarEventsSection } from './components/CalendarEventsSection'
+import { EditTodayDashboardModal } from './components/EditTodayDashboardModal'
 import { TODAY_WIDGETS } from './todayWidgetRegistry'
+import {
+  DEFAULT_TODAY_DASHBOARD_CONFIG,
+  loadTodayDashboardConfig,
+  saveTodayDashboardConfig,
+  type TodayDashboardConfig,
+} from './todayDashboardConfig'
 import { MobileCompletionService } from '@/domain/completion'
 import { appEvents } from '@/utils/events'
 import { fastCache } from '@/utils/dataCache'
@@ -67,6 +74,28 @@ export function TodayScreen() {
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [actionModalTask, setActionModalTask] = useState<TaskOccurrence | null>(null)
   const [tasksCollapsed, setTasksCollapsed] = useState(false)
+  const [dashboardConfig, setDashboardConfig] = useState<TodayDashboardConfig>(
+    DEFAULT_TODAY_DASHBOARD_CONFIG
+  )
+  const [editDashboardVisible, setEditDashboardVisible] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    void loadTodayDashboardConfig().then((cfg) => {
+      if (!active) return
+      setDashboardConfig(cfg)
+      setTasksCollapsed(cfg.widgetSettings.tasks.startCollapsed)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleUpdateDashboardConfig = useCallback((next: TodayDashboardConfig) => {
+    setDashboardConfig(next)
+    setTasksCollapsed(next.widgetSettings.tasks.startCollapsed)
+    void saveTodayDashboardConfig(next)
+  }, [])
 
   const inFlightMutationRef = useRef(new Set<string>())
 
@@ -798,93 +827,136 @@ export function TodayScreen() {
     <Screen scrollToTopRoute="index" onRefresh={() => void load(true)} refreshing={refreshing}>
       {error ? <ErrorView message={error} /> : null}
 
-      {/* Primary Section: TASKS */}
-      <View style={styles.taskSection}>
+      {/* Top Dashboard Actions Bar (Edit Widgets always accessible) */}
+      <View style={styles.dashboardToolbar}>
+        <Text style={styles.dashboardToolbarLabel}>
+          {dashboardConfig.hidden.length > 0
+            ? `${dashboardConfig.order.length - dashboardConfig.hidden.length} of ${dashboardConfig.order.length} visible`
+            : 'Today Dashboard'}
+        </Text>
         <Pressable
+          accessibilityLabel="Edit Today widgets"
           accessibilityRole="button"
-          accessibilityLabel={tasksCollapsed ? "Expand Today's Tasks" : "Collapse Today's Tasks"}
-          accessibilityState={{ expanded: !tasksCollapsed }}
-          onPress={() => setTasksCollapsed((prev) => !prev)}
-          style={[styles.sectionHeader, { minHeight: 48 }]}
+          onPress={() => setEditDashboardVisible(true)}
+          style={[
+            styles.editDashboardBtn,
+            {
+              backgroundColor: colors.surfaceContainerHigh,
+              borderColor: colors.outlineVariant,
+            },
+          ]}
         >
-          <View>
-            <Text style={styles.sectionTitle}>Today&apos;s Tasks</Text>
-            {totalCount > 0 ? (
-              <Text style={styles.sectionSubtitle}>
-                {completedCount} of {totalCount} completed ({progressPercent}%)
-              </Text>
-            ) : null}
-          </View>
-          <TrackerIcon
-            name={tasksCollapsed ? 'chevron-right' : 'chevron-down'}
-            size="sm"
-            color={colors.textMuted}
-          />
+          <TrackerIcon name="edit-2" size={13} color={colors.primary} />
+          <Text style={[styles.editDashboardText, { color: colors.onSurface }]}>Edit</Text>
         </Pressable>
-
-        {!tasksCollapsed ? (
-          <>
-            {/* Progress Bar */}
-            {totalCount > 0 ? (
-              <View style={styles.progressTrack}>
-                <View
-                  style={[
-                    styles.progressBar,
-                    { width: `${progressPercent}%` },
-                  ]}
-                />
-              </View>
-            ) : null}
-
-            {/* Task List */}
-            {tasks.length === 0 ? (
-              <EmptyState
-                icon={<TrackerIcon name="activity" size="lg" color={colors.textMuted} />}
-                title="No tasks scheduled"
-                message="Nothing due for this date. Add activities or enjoy your free time."
-              />
-            ) : (
-              <View style={styles.taskList}>
-                {tasks.map((task) => (
-                  <TodayTaskRow
-                    key={task.id}
-                    isToggling={togglingId === task.templateId}
-                    onCycleStatus={handleCycleStatus}
-                    onOpenActions={setActionModalTask}
-                    task={task}
-                  />
-                ))}
-              </View>
-            )}
-
-            {/* Pinned Quick Task Add Bar */}
-            <QuickTaskAddBar
-              templates={templates}
-              onSelectTemplate={handleScheduleExistingActivity}
-              createTemplate={handleCreateQuickTask}
-              onTaskCreated={(newT) => {
-                setTemplates((prev) => {
-                  const exists = prev.some((t) => t.id === newT.id)
-                  return exists ? prev : [...prev, newT]
-                })
-              }}
-              selectedDate={selectedDate}
-            />
-          </>
-        ) : null}
       </View>
 
-      {/* Calendar Events for Today */}
-      <CalendarEventsSection events={calendarEvents} />
-
-      {/* Dashboard Widgets */}
       <View style={styles.widgetsSection}>
-        {TODAY_WIDGETS.map((widget) => (
-          <View key={widget.id} accessible accessibilityLabel={widget.title}>
-            {widget.render({ date: selectedDate, onChanged: () => void load(), onSelectDate: setSelectedDate })}
-          </View>
-        ))}
+        {dashboardConfig.order.map((itemId) => {
+          if (dashboardConfig.hidden.includes(itemId)) return null
+
+          if (itemId === 'tasks') {
+            return (
+              <View key="tasks" style={styles.taskSection}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tasksCollapsed ? "Expand Today's Tasks" : "Collapse Today's Tasks"}
+                  accessibilityState={{ expanded: !tasksCollapsed }}
+                  onPress={() => setTasksCollapsed((prev) => !prev)}
+                  style={[styles.sectionHeader, { minHeight: 48 }]}
+                >
+                  <View>
+                    <Text style={styles.sectionTitle}>Today&apos;s Tasks</Text>
+                    {totalCount > 0 ? (
+                      <Text style={styles.sectionSubtitle}>
+                        {completedCount} of {totalCount} completed ({progressPercent}%)
+                      </Text>
+                    ) : null}
+                  </View>
+                  <TrackerIcon
+                    name={tasksCollapsed ? 'chevron-right' : 'chevron-down'}
+                    size="sm"
+                    color={colors.textMuted}
+                  />
+                </Pressable>
+
+                {!tasksCollapsed ? (
+                  <>
+                    {dashboardConfig.widgetSettings.tasks.showProgressBar && totalCount > 0 ? (
+                      <View style={styles.progressTrack}>
+                        <View
+                          style={[
+                            styles.progressBar,
+                            { width: `${progressPercent}%` },
+                          ]}
+                        />
+                      </View>
+                    ) : null}
+
+                    {tasks.length === 0 ? (
+                      <EmptyState
+                        icon={<TrackerIcon name="activity" size="lg" color={colors.textMuted} />}
+                        title="No tasks scheduled"
+                        message="Nothing due for this date. Add activities or enjoy your free time."
+                      />
+                    ) : (
+                      <View style={styles.taskList}>
+                        {tasks.map((task) => (
+                          <TodayTaskRow
+                            key={task.id}
+                            isToggling={togglingId === task.templateId}
+                            onCycleStatus={handleCycleStatus}
+                            onOpenActions={setActionModalTask}
+                            task={task}
+                          />
+                        ))}
+                      </View>
+                    )}
+
+                    <QuickTaskAddBar
+                      templates={templates}
+                      onSelectTemplate={handleScheduleExistingActivity}
+                      createTemplate={handleCreateQuickTask}
+                      onTaskCreated={(newT) => {
+                        setTemplates((prev) => {
+                          const exists = prev.some((t) => t.id === newT.id)
+                          return exists ? prev : [...prev, newT]
+                        })
+                      }}
+                      selectedDate={selectedDate}
+                    />
+                  </>
+                ) : null}
+              </View>
+            )
+          }
+
+          if (itemId === 'calendar-events') {
+            return <CalendarEventsSection key="calendar-events" events={calendarEvents} />
+          }
+
+          const widget = TODAY_WIDGETS.find((w) => w.id === itemId)
+          if (!widget) return null
+          return (
+            <View key={widget.id} accessible accessibilityLabel={widget.title}>
+              {widget.render({
+                date: selectedDate,
+                onChanged: () => void load(),
+                onSelectDate: setSelectedDate,
+                widgetSettings: dashboardConfig.widgetSettings,
+              })}
+            </View>
+          )
+        })}
       </View>
+
+      {/* Edit Dashboard Modal */}
+      <EditTodayDashboardModal
+        visible={editDashboardVisible}
+        config={dashboardConfig}
+        onChange={handleUpdateDashboardConfig}
+        onClose={() => setEditDashboardVisible(false)}
+      />
 
       {/* Task Context Action Modal */}
       <TaskActionModal
@@ -979,5 +1051,32 @@ const createStyles = (colors: any) => StyleSheet.create({
   widgetsSection: {
     gap: spacing.md,
     paddingBottom: spacing.xl,
+  },
+  dashboardToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  dashboardToolbarLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    color: colors.onSurfaceVariant,
+  },
+  editDashboardBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: 6,
+    minHeight: 34,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  editDashboardText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 })

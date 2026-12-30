@@ -47,10 +47,10 @@ describe('Bottom Navigation & More Flyout Configuration', () => {
     expect(implementedIds).toContain('vault')
     expect(implementedIds).toContain('bin')
     expect(implementedIds).toContain('billing')
+    expect(implementedIds).toContain('weight')
 
     const comingSoonIds = MORE_MODULES.filter((m) => !m.implemented).map((m) => m.id)
     expect(comingSoonIds).toContain('links')
-    expect(comingSoonIds).toContain('weight')
     expect(comingSoonIds).toContain('leave')
     for (const item of MORE_MODULES) {
       if (item.implemented) {

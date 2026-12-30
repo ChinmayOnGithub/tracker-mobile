@@ -12,6 +12,8 @@ import { Button } from '@/components/Button'
 import { Input } from '@/components/Input'
 import { TrackerIcon } from '@/components/TrackerIcon'
 import { SymbolPicker } from './SymbolPicker'
+import { useInteractionSettings } from '@/shared/interaction/interactionSettings'
+import { getModalAnimationType } from '@/shared/interaction/motion'
 import { useTheme } from '@/theme/ThemeContext'
 import { paletteColors, radius, spacing, typography } from '@/theme/tokens'
 
@@ -59,6 +61,7 @@ export function ActivityFormModal({
   onSubmit,
 }: ActivityFormModalProps) {
   const { colors } = useTheme()
+  const { isReduceMotion, animationsEnabled } = useInteractionSettings()
   const [formName, setFormName] = useState('')
   const [formCategory, setFormCategory] = useState('work')
   const [formRecurrence, setFormRecurrence] = useState<CreateTemplateInput['recurrenceType']>('daily')
@@ -150,7 +153,7 @@ export function ActivityFormModal({
 
   return (
     <Modal
-      animationType="slide"
+      animationType={getModalAnimationType(isReduceMotion, animationsEnabled, 'slide')}
       transparent
       visible={visible}
       onRequestClose={handleClose}

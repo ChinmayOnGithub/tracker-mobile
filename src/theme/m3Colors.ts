@@ -16,8 +16,14 @@ export interface Material3ColorRoles {
   surfaceContainer: string
   surfaceContainerHigh: string
   surfaceContainerHighest: string
+  surfaceDim: string
+  surfaceBright: string
+  surfaceVariant: string
   onSurface: string
   onSurfaceVariant: string
+  inverseSurface: string
+  inverseOnSurface: string
+  inversePrimary: string
   outline: string
   outlineVariant: string
   error: string
@@ -43,13 +49,19 @@ export interface AndroidDynamicColorTokens {
   onTertiaryContainer?: string
   background?: string
   surface?: string
+  surfaceDim?: string
+  surfaceBright?: string
   surfaceContainerLowest?: string
   surfaceContainerLow?: string
   surfaceContainer?: string
   surfaceContainerHigh?: string
   surfaceContainerHighest?: string
+  surfaceVariant?: string
   onSurface?: string
   onSurfaceVariant?: string
+  inverseSurface?: string
+  inverseOnSurface?: string
+  inversePrimary?: string
   outline?: string
   outlineVariant?: string
 }
@@ -198,6 +210,12 @@ export function buildMaterial3Roles(
   const surfaceContainerHighest =
     dynamic?.surfaceContainerHighest ??
     (isDark ? mixHex(baseSurfaces.surfaceRaised, '#ffffff', 0.06) : mixHex(baseSurfaces.surfaceRaised, '#0f172a', 0.06))
+  const surfaceDim =
+    dynamic?.surfaceDim ?? (isDark ? surfaceContainerLowest : mixHex(surfaceContainer, '#0f172a', 0.05))
+  const surfaceBright =
+    dynamic?.surfaceBright ?? (isDark ? surfaceContainerHighest : surfaceContainerLowest)
+  const surfaceVariant =
+    dynamic?.surfaceVariant ?? (isDark ? '#272d37' : '#e2e8f0')
 
   const onSurface = ensureReadableForeground(
     dynamic?.onSurface ?? baseSurfaces.text,
@@ -237,6 +255,18 @@ export function buildMaterial3Roles(
     '#0f172a',
     '#f8fafc'
   )
+
+  const inverseSurface =
+    dynamic?.inverseSurface ?? (isDark ? '#f1f5f9' : '#1e242d')
+  const inverseOnSurface = ensureReadableForeground(
+    dynamic?.inverseOnSurface,
+    inverseSurface,
+    '#0f172a',
+    '#f8fafc'
+  )
+  const inversePrimary =
+    dynamic?.inversePrimary ??
+    (isDark ? mixHex(primary, '#000000', 0.28) : mixHex(primary, '#ffffff', 0.35))
 
   const secondary =
     dynamic?.secondary ?? deriveAnalogousHue(primary, 36, isDark)
@@ -304,8 +334,14 @@ export function buildMaterial3Roles(
     surfaceContainer,
     surfaceContainerHigh,
     surfaceContainerHighest,
+    surfaceDim,
+    surfaceBright,
+    surfaceVariant,
     onSurface,
     onSurfaceVariant,
+    inverseSurface,
+    inverseOnSurface,
+    inversePrimary,
     outline: dynamic?.outline ?? baseSurfaces.border,
     outlineVariant: dynamic?.outlineVariant ?? baseSurfaces.borderMuted,
     error,
