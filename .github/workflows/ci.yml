@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: mobile-ci-${{ github.workflow }}-${{ github.ref }}
@@ -122,7 +122,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$APK"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload debug APK
+      - name: Upload debug APK artifact
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
@@ -131,7 +131,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload signed release APK
+      - name: Upload signed release APK artifact
         if: steps.release.outputs.built == 'true'
         uses: actions/upload-artifact@v4
         with:
@@ -139,3 +139,30 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish latest APK downloads
+        if: github.ref == 'refs/heads/main' && steps.release.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          DEBUG_APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+
+          # Keep a stable, predictable download URL. Only this rolling release is
+          # updated by normal main-branch builds; the stable release is separate.
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest \
+              --target "$GITHUB_SHA" \
+              --title "Tracker Android - Latest" \
+              --notes "Automatically updated after each successful signed Android release build on main. These APKs track the latest main build and may change frequently."
+          fi
+
+          gh release upload latest "$DEBUG_APK#Tracker-debug.apk" "$RELEASE_APK#Tracker-release.apk" --clobber
+          gh release edit latest \
+            --title "Tracker Android - Latest" \
+            --notes "Latest successful signed Android build from main. Commit: $GITHUB_SHA. Download Tracker-release.apk for normal installation; Tracker-debug.apk is for debugging."
