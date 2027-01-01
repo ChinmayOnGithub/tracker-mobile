@@ -43,6 +43,10 @@ jobs:
 
   android-build:
     runs-on: ubuntu-latest
+    # Expo inlines EXPO_PUBLIC_* values into the JavaScript bundle at build time.
+    # Never allow a production APK to silently fall back to localhost.
+    env:
+      EXPO_PUBLIC_API_URL: https://tracker.chinmaypatil.com
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -74,6 +78,11 @@ jobs:
 
       - name: Install dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Verify production API URL
+        run: |
+          test "$EXPO_PUBLIC_API_URL" = "https://tracker.chinmaypatil.com"
+          echo "Production API URL configured: $EXPO_PUBLIC_API_URL"
 
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install
