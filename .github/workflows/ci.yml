@@ -177,6 +177,23 @@ jobs:
             -f body="Latest successful signed Android build from main. Commit: $GITHUB_SHA. Backend: https://tracker.chinmaypatil.com" \
             -F make_latest=true
 
+      - name: Ensure Stable release channel exists
+        if: github.ref == 'refs/heads/main' && steps.release.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view stable >/dev/null 2>&1; then
+            gh release create stable --target "$GITHUB_SHA" --title "Tracker Android - Release Stable" \
+              --notes "Stable APK is promoted automatically only after the Latest source commit has remained unchanged for at least 90 days. No stable APK has qualified yet."
+          fi
+          STABLE_ID="$(gh release view stable --json databaseId --jq .databaseId)"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$STABLE_ID" \
+            -f name="Tracker Android - Release Stable" \
+            -f body="Stable APK is promoted automatically only after the Latest source commit has remained unchanged for at least 90 days. No stable APK has qualified yet." \
+            -F make_latest=false
+
       - name: Publish Test Debug APK
         if: github.ref == 'refs/heads/main'
         env:
