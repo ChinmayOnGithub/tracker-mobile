@@ -6,6 +6,10 @@ on:
   push:
     branches: [main, "fix/**"]
   workflow_dispatch:
+  # Promote a build to Stable only after the Latest build has remained unchanged
+  # for 90 days. This job downloads the existing APK; it does not rebuild it.
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: write
@@ -16,6 +20,7 @@ concurrency:
 
 jobs:
   validate:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -42,6 +47,7 @@ jobs:
         run: bun test
 
   android-build:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     # Expo inlines EXPO_PUBLIC_* values into the JavaScript bundle at build time.
     # Never allow a production APK to silently fall back to localhost.
@@ -149,29 +155,104 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Publish latest APK downloads
+      - name: Publish Latest release APK
         if: github.ref == 'refs/heads/main' && steps.release.outputs.built == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-
-          DEBUG_APK="android/app/build/outputs/apk/debug/app-debug.apk"
           RELEASE_APK="android/app/build/outputs/apk/release/app-release.apk"
-          test -s "$DEBUG_APK"
           test -s "$RELEASE_APK"
 
-          # Keep a stable, predictable download URL. Only this rolling release is
-          # updated by normal main-branch builds; the stable release is separate.
           if ! gh release view latest >/dev/null 2>&1; then
-            gh release create latest \
-              --target "$GITHUB_SHA" \
-              --title "Tracker Android - Latest" \
-              --notes "Automatically updated after each successful signed Android release build on main. These APKs track the latest main build and may change frequently."
+            gh release create latest --target "$GITHUB_SHA" --title "Tracker Android - Release Latest" \
+              --notes "Automatically updated after each successful signed Android release build on main."
           fi
 
-          gh release upload latest "$DEBUG_APK#Tracker-debug.apk" "$RELEASE_APK#Tracker-release.apk" --clobber
-          gh release edit latest \
-            --title "Tracker Android - Latest" \
-            --notes "Latest successful signed Android build from main. Commit: $GITHUB_SHA. Download Tracker-release.apk for normal installation; Tracker-debug.apk is for debugging."
+          gh release upload latest "$RELEASE_APK#Tracker-release-latest.apk" --clobber
+          LATEST_ID="$(gh release view latest --json databaseId --jq .databaseId)"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$LATEST_ID" \
+            -f name="Tracker Android - Release Latest" \
+            -f body="Latest successful signed Android build from main. Commit: $GITHUB_SHA. Backend: https://tracker.chinmaypatil.com" \
+            -F make_latest=true
+
+      - name: Publish Test Debug APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEBUG_APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$DEBUG_APK"
+
+          if ! gh release view test-debug >/dev/null 2>&1; then
+            gh release create test-debug --target "$GITHUB_SHA" --prerelease \
+              --title "Tracker Android - Test Debug" \
+              --notes "Automatically updated debug APK from each main-branch CI run. Not intended for normal use."
+          fi
+
+          gh release upload test-debug "$DEBUG_APK#Tracker-test-debug.apk" --clobber
+          DEBUG_ID="$(gh release view test-debug --json databaseId --jq .databaseId)"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$DEBUG_ID" \
+            -f name="Tracker Android - Test Debug" \
+            -f body="Debug build from main. Commit: $GITHUB_SHA. This build is for testing, not normal use." \
+            -F make_latest=false
+
+  promote-stable:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Promote unchanged Latest build after 90 days
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! gh release view latest >/dev/null 2>&1; then
+            echo "No Latest release exists yet; nothing to promote."
+            exit 0
+          fi
+
+          BODY="$(gh release view latest --json body --jq .body)"
+          SOURCE_SHA="$(printf '%s\n' "$BODY" | sed -n 's/.*Commit: \([0-9a-f]\{40\}\).*/\1/p' | head -n 1)"
+          if [[ -z "$SOURCE_SHA" ]]; then
+            echo "Latest release notes do not contain a full source commit SHA; refusing promotion."
+            exit 1
+          fi
+
+          COMMIT_DATE="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA" --jq '.commit.committer.date')"
+          COMMIT_EPOCH="$(date -u -d "$COMMIT_DATE" +%s)"
+          NOW_EPOCH="$(date -u +%s)"
+          AGE_DAYS="$(( (NOW_EPOCH - COMMIT_EPOCH) / 86400 ))"
+
+          echo "Latest source commit: $SOURCE_SHA"
+          echo "Latest source commit age: $AGE_DAYS days"
+          if (( AGE_DAYS < 90 )); then
+            echo "Latest build is not 90 days old; Stable remains unchanged."
+            exit 0
+          fi
+
+          mkdir -p "$RUNNER_TEMP/stable-apk"
+          gh release download latest --pattern "Tracker-release-latest.apk" --dir "$RUNNER_TEMP/stable-apk"
+          APK="$RUNNER_TEMP/stable-apk/Tracker-release-latest.apk"
+          test -s "$APK"
+
+          if ! gh release view stable >/dev/null 2>&1; then
+            gh release create stable --target "$SOURCE_SHA" --title "Tracker Android - Release Stable" \
+              --notes "Promoted from Latest after remaining unchanged for at least 90 days."
+          fi
+
+          gh release upload stable "$APK#Tracker-release-stable.apk" --clobber
+          STABLE_ID="$(gh release view stable --json databaseId --jq .databaseId)"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$STABLE_ID" \
+            -f name="Tracker Android - Release Stable" \
+            -f body="Stable production APK. Promoted from Latest after the source commit remained unchanged for at least 90 days. Source commit: $SOURCE_SHA." \
+            -F make_latest=false
